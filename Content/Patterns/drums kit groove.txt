@@ -1,0 +1,86 @@
+WaveChip64 pattern
+rows/beat 4
+chip 6581
+# drums from the instruments: 1 kick and 2 snare (voice 1), 3 closed and 4 open hat (voice 2),
+# C toms and D crash (voice 3); they sound the same with any preset. Change them on the INSTR page.
+# row | voice 1        | voice 2        | voice 3
+00 | C-3 1 ... . .. | C-3 3 ... 5 FF | C-3 D ... . ..
+01 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+02 | --- . ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+03 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+04 | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+05 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+06 | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+07 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+08 | D-3 2 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+09 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0A | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+0B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0C | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+0D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0E | --- . ... . .. | C-3 4 ... . .. | --- . ... . ..
+0F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+10 | C-3 1 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+11 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+12 | --- . ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+13 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+14 | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+15 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+16 | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+17 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+18 | D-3 2 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+19 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1A | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+1B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1C | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+1D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1E | --- . ... . .. | C-3 4 ... . .. | --- . ... . ..
+1F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+20 | C-3 1 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+21 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+22 | --- . ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+23 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+24 | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+25 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+26 | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+27 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+28 | D-3 2 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+29 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2A | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+2B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2C | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+2D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2E | --- . ... . .. | C-3 4 ... . .. | --- . ... . ..
+2F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+30 | C-3 1 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+31 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+32 | --- . ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+33 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+34 | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+35 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+36 | C-3 1 ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+37 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+38 | D-3 2 ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+39 | --- . ... . .. | --- . ... . .. | A-3 C ... . ..
+3A | --- . ... . .. | C-3 3 ... 5 90 | --- . ... . ..
+3B | --- . ... . .. | --- . ... . .. | G-3 C ... . ..
+3C | --- . ... . .. | C-3 3 ... 5 FF | --- . ... . ..
+3D | --- . ... . .. | --- . ... . .. | E-3 C ... . ..
+3E | --- . ... . .. | C-3 4 ... . .. | D-3 C ... . ..
+3F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+# instruments 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 bass, 6 lead, 7 major arp, 8 minor arp, 9 flute, A sync lead, B ring bell, C tom, D crash, E sweep bass, F init
+instrument 1  adsr 0 7 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 06  table NOI+20 TRI+00 TRI-05 TRI-09 TRI-12 TRI-14 TRI-16
+instrument 2  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 03  table TRI+07 NOI+36 NOI+32 NOI+30
+instrument 3  adsr 0 4 0 0  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48
+instrument 4  adsr 0 9 0 8  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48
+instrument 5  adsr 0 9 8 3  filter lp 6E 6 +0  pulse 40 +2  ring 0  sync 0  speed 1  loop off  table PUL+00
+instrument 6  adsr 1 9 A 6  filter lp BE 4 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00
+instrument 7  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+04 ...+07 ...+12
+instrument 8  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+03 ...+07 ...+12
+instrument 9  adsr 6 9 C 9  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table TRI+00
+instrument A  adsr 0 9 A 6  filter lp DC 2 +0  pulse 80 +0  ring 0  sync 1  speed 1  loop off  table SAW+00
+instrument B  adsr 0 A 0 A  filter off 80 0 +0  pulse 80 +0  ring 1  sync 0  speed 1  loop off  table TRI+00
+instrument C  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 07  table NOI+12 TRI+07 TRI+05 TRI+03 TRI+01 TRI+00 TRI-01 TRI-02
+instrument D  adsr 0 B 0 B  filter hp 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+40
+instrument E  adsr 0 9 6 4  filter lp C8 C -6  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00
+instrument F  adsr 0 9 A 8  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table PUL+00

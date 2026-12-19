@@ -1,0 +1,16 @@
+[
+  {
+    "id": "wavechip64",
+    "version": "2.6.1",
+    "device": "MPC Live III",
+    "firmware": "3.11.0",
+    "date": "2026-12-19"
+  },
+  {
+    "id": "wavechip64",
+    "version": "2.6.1",
+    "device": "MPC One+",
+    "firmware": "3.11.0",
+    "date": "2026-12-19"
+  }
+]

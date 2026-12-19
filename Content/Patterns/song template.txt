@@ -1,0 +1,189 @@
+WaveChip64 song
+# =====================================================================================
+#  SONG TEMPLATE - copy this file, change it, give the copy a new name.
+#  Lines starting with # are comments; the tracker ignores them.
+# =====================================================================================
+#  HOW TO USE IT ON THE MPC
+#  1. Put the file in a folder named  WaveChip64 Patterns  at the top of a USB stick
+#     (or of the drive WaveChip64 is installed on).
+#  2. TRACKER page: pick the file with the arrows under PATTERN FILE, tap LOAD.
+#  3. Make the MPC sequence at least as long as BARS in the title bar says (here 12 bars),
+#     switch TRACKER on and press PLAY on the MPC.
+#
+#  THE PARTS OF A SONG FILE
+#  rows/beat 4      rows per beat: 2, 3, 4, 6 or 8. With 4 every row is a 1/16 note and
+#                   one pattern (64 rows) lasts 4 bars.
+#  chip 6581        6581 or 8580: the filter character of the sound chip.
+#  order 01 02 02   the patterns in playing order (hex 01-40, up to 64 positions).
+#  loop 01          after the last position the song goes on at this position (hex, 00 = start).
+#  pattern 01       the rows below belong to pattern 1 - up to the next "pattern" line.
+#  instrument 1 ... the sound of instrument 1 (see the end of the file).
+#
+#  A ROW:  RR | voice 1        | voice 2        | voice 3
+#          00 | C-4 6 ... . .. | A-3 8 ... . .. | C-3 1 ... . ..
+#  RR      row number in hex, 00-3F (rows you leave out stay empty)
+#  C-4     note: C-4, C#4 ... (C-4 is middle C, MIDI 60); === stops the note; --- = nothing
+#  6       instrument 1-9, A-Z (. = the sound of the loaded preset instead)
+#  ...     waveform for this row: TRI SAW PUL NOI T+S T+P S+P TSP (... = keep)
+#  . ..    effect and its hex value: 1 slide up, 2 slide down, 3 arpeggio xy,
+#          4 pulse width, 5 volume (. .. = none). Slides/arpeggio only work without instrument.
+#
+#  THE SHIPPED INSTRUMENTS (every new project starts with them; change them on the INSTR page)
+#  1 kick (play C-3)   2 snare (D-3)   3 closed hat (F#3)   4 open hat (A#3)   5 bass
+#  6 saw lead          7 major arpeggio (hold the root)     8 minor arpeggio   9 triangle flute
+#  A sync lead         B ring bell     C tom   D crash   E sweep bass   F plain pulse
+#  Drums and bass take turns on one voice here (voice 3), as in 8-bit game music.
+# =====================================================================================
+rows/beat 4
+chip 6581
+order 01 02 02
+loop 01
+# pattern 01: chords (voice 2), bass with kick and snare (voice 3) - the intro, plays once
+pattern 01
+00 | --- . ... . .. | A-3 8 ... . .. | C-3 1 ... . ..
+01 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+02 | --- . ... . .. | --- . ... . .. | A-1 5 ... . ..
+03 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+04 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+05 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+06 | --- . ... . .. | --- . ... . .. | A-2 5 ... . ..
+07 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+08 | --- . ... . .. | --- . ... . .. | C-3 1 ... . ..
+09 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0A | --- . ... . .. | --- . ... . .. | A-1 5 ... . ..
+0B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+0D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0E | --- . ... . .. | --- . ... . .. | A-2 5 ... . ..
+0F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+10 | --- . ... . .. | F-3 7 ... . .. | C-3 1 ... . ..
+11 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+12 | --- . ... . .. | --- . ... . .. | F-1 5 ... . ..
+13 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+14 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+15 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+16 | --- . ... . .. | --- . ... . .. | F-2 5 ... . ..
+17 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+18 | --- . ... . .. | --- . ... . .. | C-3 1 ... . ..
+19 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1A | --- . ... . .. | --- . ... . .. | F-1 5 ... . ..
+1B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+1D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1E | --- . ... . .. | --- . ... . .. | F-2 5 ... . ..
+1F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+20 | --- . ... . .. | C-4 7 ... . .. | C-3 1 ... . ..
+21 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+22 | --- . ... . .. | --- . ... . .. | C-2 5 ... . ..
+23 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+24 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+25 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+26 | --- . ... . .. | --- . ... . .. | C-3 5 ... . ..
+27 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+28 | --- . ... . .. | --- . ... . .. | C-3 1 ... . ..
+29 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2A | --- . ... . .. | --- . ... . .. | C-2 5 ... . ..
+2B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+2D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2E | --- . ... . .. | --- . ... . .. | C-3 5 ... . ..
+2F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+30 | --- . ... . .. | G-3 7 ... . .. | C-3 1 ... . ..
+31 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+32 | --- . ... . .. | --- . ... . .. | G-1 5 ... . ..
+33 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+34 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+35 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+36 | --- . ... . .. | --- . ... . .. | G-2 5 ... . ..
+37 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+38 | --- . ... . .. | --- . ... . .. | C-3 1 ... . ..
+39 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3A | --- . ... . .. | --- . ... . .. | G-1 5 ... . ..
+3B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+3D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3E | --- . ... . .. | --- . ... . .. | G-2 5 ... . ..
+3F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+# pattern 02: the same with a lead melody on voice 1 - the song loops here
+pattern 02
+00 | E-5 6 ... . .. | A-3 8 ... . .. | C-3 1 ... . ..
+01 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+02 | --- . ... . .. | --- . ... . .. | A-1 5 ... . ..
+03 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+04 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+05 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+06 | D-5 6 ... . .. | --- . ... . .. | A-2 5 ... . ..
+07 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+08 | C-5 6 ... . .. | --- . ... . .. | C-3 1 ... . ..
+09 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0A | --- . ... . .. | --- . ... . .. | A-1 5 ... . ..
+0B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0C | D-5 6 ... . .. | --- . ... . .. | D-3 2 ... . ..
+0D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+0E | --- . ... . .. | --- . ... . .. | A-2 5 ... . ..
+0F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+10 | C-5 6 ... . .. | F-3 7 ... . .. | C-3 1 ... . ..
+11 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+12 | --- . ... . .. | --- . ... . .. | F-1 5 ... . ..
+13 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+14 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+15 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+16 | --- . ... . .. | --- . ... . .. | F-2 5 ... . ..
+17 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+18 | A-4 6 ... . .. | --- . ... . .. | C-3 1 ... . ..
+19 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1A | --- . ... . .. | --- . ... . .. | F-1 5 ... . ..
+1B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+1D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+1E | --- . ... . .. | --- . ... . .. | F-2 5 ... . ..
+1F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+20 | G-4 6 ... . .. | C-4 7 ... . .. | C-3 1 ... . ..
+21 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+22 | --- . ... . .. | --- . ... . .. | C-2 5 ... . ..
+23 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+24 | C-5 6 ... . .. | --- . ... . .. | D-3 2 ... . ..
+25 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+26 | --- . ... . .. | --- . ... . .. | C-3 5 ... . ..
+27 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+28 | E-5 6 ... . .. | --- . ... . .. | C-3 1 ... . ..
+29 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2A | --- . ... . .. | --- . ... . .. | C-2 5 ... . ..
+2B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2C | G-5 6 ... . .. | --- . ... . .. | D-3 2 ... . ..
+2D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+2E | --- . ... . .. | --- . ... . .. | C-3 5 ... . ..
+2F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+30 | F-5 6 ... . .. | G-3 7 ... . .. | C-3 1 ... . ..
+31 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+32 | --- . ... . .. | --- . ... . .. | G-1 5 ... . ..
+33 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+34 | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+35 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+36 | E-5 6 ... . .. | --- . ... . .. | G-2 5 ... . ..
+37 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+38 | D-5 6 ... . .. | --- . ... . .. | C-3 1 ... . ..
+39 | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3A | --- . ... . .. | --- . ... . .. | G-1 5 ... . ..
+3B | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3C | --- . ... . .. | --- . ... . .. | D-3 2 ... . ..
+3D | --- . ... . .. | --- . ... . .. | --- . ... . ..
+3E | === . ... . .. | --- . ... . .. | G-2 5 ... . ..
+3F | --- . ... . .. | --- . ... . .. | --- . ... . ..
+# the instruments (adsr: attack decay sustain release 0-F; filter type cutoff resonance sweep;
+# pulse width sweep; speed: frames per table step; loop: step to jump back to; table: WAVE+semitones)
+instrument 1  adsr 0 7 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 06  table NOI+20 TRI+00 TRI-05 TRI-09 TRI-12 TRI-14 TRI-16
+instrument 2  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 03  table TRI+07 NOI+36 NOI+32 NOI+30
+instrument 3  adsr 0 4 0 0  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48
+instrument 4  adsr 0 9 0 8  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48
+instrument 5  adsr 0 9 8 3  filter lp 6E 6 +0  pulse 40 +2  ring 0  sync 0  speed 1  loop off  table PUL+00
+instrument 6  adsr 1 9 A 6  filter lp BE 4 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00
+instrument 7  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+04 ...+07 ...+12
+instrument 8  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+03 ...+07 ...+12
+instrument 9  adsr 6 9 C 9  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table TRI+00
+instrument A  adsr 0 9 A 6  filter lp DC 2 +0  pulse 80 +0  ring 0  sync 1  speed 1  loop off  table SAW+00
+instrument B  adsr 0 A 0 A  filter off 80 0 +0  pulse 80 +0  ring 1  sync 0  speed 1  loop off  table TRI+00
+instrument C  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 07  table NOI+12 TRI+07 TRI+05 TRI+03 TRI+01 TRI+00 TRI-01 TRI-02
+instrument D  adsr 0 B 0 B  filter hp 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+40
+instrument E  adsr 0 9 6 4  filter lp C8 C -6  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00
+instrument F  adsr 0 9 A 8  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table PUL+00

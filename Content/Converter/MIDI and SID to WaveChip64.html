@@ -1,0 +1,1656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI and SID to WaveChip64</title>
+<meta name="description" content="Turns MIDI and SID files into song files for the tracker of the WaveChip64 plugin.">
+<style>
+:root{color-scheme:dark;--bg:#352879;--deep:#241b57;--panel:#2c2168;--line:#4a3d9a;--ink:#eceaff;--soft:#b3aaf0;--cyan:#70e0e8;--pink:#ff6fb5;--yellow:#e8f07a;--green:#8be38b;--red:#ff7a6b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+h1,h2{font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:22px;margin-bottom:12px;color:var(--cyan)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+button{background:var(--line);border:0;border-radius:6px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:hover{background:#5b4db5}button.go{background:var(--pink);color:#1a1240;font-weight:700}button.go:hover{background:#ff8cc4}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=number],input[type=text]{background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--soft)}
+label.chk{flex-direction:row;align-items:center;gap:10px;color:var(--ink);font-size:16px;min-height:44px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--pink)}
+.muted{color:var(--soft);font-size:14px}
+body.sid .midi-only,body:not(.sid) .sid-only{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--deep);border-bottom:6px solid var(--line)}
+header .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;padding-top:28px;padding-bottom:28px;align-items:center}
+header h1{font-size:clamp(32px,6vw,52px);color:var(--ink)}
+header h1 b{color:var(--pink)}
+header p{max-width:60ch;margin:12px 0 0;color:var(--soft)}
+#drop{border:3px dashed var(--line);border-radius:10px;padding:22px;text-align:center;background:var(--panel);transition:border-color .2s}
+#drop.over{border-color:var(--pink)}
+#drop strong{display:block;font-size:18px;margin-bottom:6px}
+#drop .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+#fname{margin-top:10px;color:var(--cyan);font-weight:700;overflow-wrap:anywhere}
+@media(max-width:760px){header .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header><div class="wrap">
+  <div>
+    <h1>MIDI &amp; SID <b>→</b> WaveChip64</h1>
+    <p>Turns a MIDI file or a SID music file into a song file for the tracker. A SID file is played here in your browser on a small simulated home computer, and its notes, tempo and instruments are read from the sound chip. Put the song file into the folder <b>WaveChip64 Patterns</b> on a USB stick and load it on the MPC with LOAD.</p>
+  </div>
+  <div id="drop">
+    <strong>Drop a MIDI or SID file here</strong>
+    <span class="muted">.mid, .midi or .sid. The file stays on your computer</span>
+    <div class="row">
+      <label for="file" class="go" style="display:inline-flex;align-items:center;justify-content:center;background:var(--pink);color:#1a1240;font-weight:700;border-radius:6px;padding:10px 16px;min-height:44px;cursor:pointer;font-size:16px">Choose file</label>
+      <input id="file" type="file" accept=".mid,.midi,.sid,audio/midi,audio/x-midi,audio/prs.sid">
+      <button id="demo" type="button">Load example</button>
+    </div>
+    <div id="fname"></div>
+  </div>
+</div></header>
+
+<style>
+main{padding:24px 0 48px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:start}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bottom:20px}
+.src{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 14px;padding:12px 0;border-top:1px solid var(--line)}
+.src:first-of-type{border-top:0}
+.src .nm{font-weight:700}.src .meta{font-size:14px;color:var(--soft)}
+.src .ctl{display:grid;grid-template-columns:repeat(4,minmax(0,auto));gap:6px;grid-column:1/-1}
+.vb{display:flex;gap:4px}
+.vb button{padding:8px 0;width:46px;font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace}
+.vb button[aria-pressed=true]{background:var(--cyan);color:#10203a}
+.vb button.off[aria-pressed=true]{background:var(--soft);color:#1a1240}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:9px;background:var(--deep);color:var(--yellow);margin-left:6px;vertical-align:2px}
+.sidinfo b{display:block;font-size:20px;line-height:1.2}
+.sidrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0}
+.vt{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 14px}
+.vt button[aria-pressed=true]{background:var(--cyan);color:#10203a}
+.inslist{font:12.5px/1.6 ui-monospace,Consolas,Menlo,monospace;background:#0e0a2a;border-radius:8px;padding:8px 10px;overflow-x:auto;white-space:nowrap}
+.inslist .i{color:var(--pink);font-weight:700}.inslist .c{color:var(--soft)}
+#busy{color:var(--yellow);font-weight:700}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.opts .wide{grid-column:1/-1}
+@media(max-width:520px){.src .ctl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.vb{grid-column:1/-1}.vb button{flex:1}}
+</style>
+<main><div class="wrap grid2">
+<div>
+  <section class="card">
+    <h2 class="midi-only">Tracks → voices</h2>
+    <p class="muted midi-only" style="margin:0 0 6px">Each voice plays one note at a time. Several tracks on one voice take turns.</p>
+    <h2 class="sid-only">SID tune</h2>
+    <div id="srcs"><p class="muted">No file loaded yet.</p></div>
+  </section>
+  <section class="card">
+    <h2>Settings</h2>
+    <div class="opts">
+      <label>Rows per beat (notes on the grid)<select id="rpb"></select></label>
+      <label class="midi-only">For chords<select id="prio"><option value="last">Highest note</option><option value="high">High note holds</option><option value="low">Lowest note</option></select></label>
+      <label>From bar<input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
+      <label>To bar (empty = end)<input id="to" type="number" min="1" inputmode="numeric"></label>
+      <label id="looplab">Loop from position<input id="loop" type="number" min="0" max="63" value="0" inputmode="numeric"></label>
+      <label>Chip<select id="chip"><option>6581</option><option>8580</option></select></label>
+      <label class="chk wide"><input id="trim" type="checkbox" checked> Skip empty bars at the start</label>
+      <label class="chk wide"><input id="offs" type="checkbox" checked> Write a note off (===) where a note ends</label>
+      <label class="chk wide midi-only"><input id="drumfirst" type="checkbox"> Drums interrupt the melody (otherwise only in gaps)</label>
+      <label class="chk wide midi-only"><input id="ins" type="checkbox" checked> Write the 15 standard instruments into the file</label>
+      <label class="chk wide sid-only"><input id="loopauto" type="checkbox" checked> Find the repeat in the tune and set it as the loop</label>
+      <label class="wide">File name<input id="name" type="text" maxlength="28" autocomplete="off" spellcheck="false"></label>
+    </div>
+  </section>
+</div>
+
+<style>
+#status{display:flex;flex-wrap:wrap;gap:10px 22px;margin-bottom:12px}
+#status div{display:flex;flex-direction:column}
+#status b{font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace;font-size:26px;line-height:1.1}
+#status span{font-size:13px;color:var(--soft)}
+#status .bad b{color:var(--red)}
+#msgs{margin:0 0 12px;padding:0;list-style:none;font-size:15px}
+#msgs li{padding:6px 10px;border-radius:6px;background:var(--deep);margin-bottom:6px;border-left:4px solid var(--yellow)}
+#msgs li.err{border-color:var(--red);color:#ffd2cc}
+#tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}
+#tabs button{flex:none;padding:6px 10px;min-height:40px;font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace;font-size:14px}
+#tabs button[aria-pressed=true]{background:var(--pink);color:#1a1240}
+#tabs .lbl{flex:none;align-self:center;font-size:13px;color:var(--soft);margin-right:4px}
+.tracker{background:#0e0a2a;border:4px solid var(--line);border-radius:8px;font:13px/1.65 ui-monospace,Consolas,Menlo,monospace;overflow:auto;max-height:560px}
+.tracker table{border-collapse:collapse;width:100%}
+.tracker td{padding:0 6px;white-space:nowrap;color:#5b5290}
+.tracker td.rn{color:#7d74c0;border-right:2px solid var(--line);width:1%}
+.tracker tr.beat td.rn{color:var(--yellow)}
+.tracker tr.bar td{border-top:1px solid #2a2160}
+.tracker td.v{border-right:1px solid #241c55}
+.tracker .n{color:#fff}.tracker .o{color:var(--red)}.tracker .i{color:var(--pink)}
+.tracker tr.now td{background:#3d2f8f}
+.tracker thead td{position:sticky;top:0;background:#1b1446;color:var(--cyan);font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace;font-size:12px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+#note{min-height:1.5em;margin-top:8px;font-size:15px;color:var(--green)}
+.how{font-size:15px;color:var(--soft);margin:16px 0 0;padding-left:20px}
+.how li{margin-bottom:4px}
+</style>
+<div>
+  <section class="card" style="position:sticky;top:12px">
+    <h2>Tracker preview</h2>
+    <div id="status"></div>
+    <ul id="msgs"></ul>
+    <div id="tabs"></div>
+    <div class="tracker" id="trk"></div>
+    <div class="actions">
+      <button id="play" type="button">▶ Listen</button>
+      <button id="save" class="go" type="button" disabled>Save file (.txt)</button>
+      <button id="copy" type="button" disabled>Copy text</button>
+    </div>
+    <div id="note" role="status"></div>
+    <ol class="how">
+      <li>Put the file into the folder <b>WaveChip64 Patterns</b> at the top level of the stick.</li>
+      <li>On the TRACKER page, pick it under PATTERN FILE and tap LOAD.</li>
+      <li>Set the MPC to the BPM shown, make the sequence at least as long as shown, switch TRACKER on and press PLAY.</li>
+    </ol>
+    <p class="muted" style="margin:10px 0 0">Listen plays a rough sketch of the first 90 seconds from the chosen position. The real sound comes from WaveChip64 and its instruments.</p>
+  </section>
+</div>
+</div></main>
+
+<script>
+// WaveChip64 MIDI -> tracker song converter (core, no DOM)
+const WC = (() => {
+  // ---------- MIDI parsing
+  function parseMidi(buf) {
+    const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    let p = 0;
+    const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
+    // RIFF MIDI wrapper
+    if (str(4) === 'RIFF') { p = 20; }
+    if (str(4) !== 'MThd') throw new Error('Not a MIDI file (the MThd header is missing).');
+    const hlen = d.getUint32(p + 4);
+    const format = d.getUint16(p + 8), ntrk = d.getUint16(p + 10), div = d.getUint16(p + 12);
+    if (div & 0x8000) throw new Error('SMPTE time base is not supported.');
+    const ppq = div;
+    p += 8 + hlen;
+    const tracks = [], notes = [], tempos = [], sigs = [];
+    for (let t = 0; t < ntrk && p + 8 <= d.byteLength; t++) {
+      const id = str(4), len = d.getUint32(p + 4);
+      p += 8;
+      const end = Math.min(p + len, d.byteLength);
+      if (id !== 'MTrk') { p = end; t--; continue; }
+      const tr = { index: tracks.length, name: '', program: -1 };
+      let tick = 0, run = 0;
+      const open = {}; // key ch*128+pitch -> [ {start, vel} ]
+      const vlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 127); } while (b & 128 && p < end); return v; };
+      while (p < end) {
+        tick += vlq();
+        let st = d.getUint8(p);
+        if (st & 0x80) p++; else st = run;
+        if (st === 0xFF) {
+          const type = d.getUint8(p++), l = vlq();
+          if (type === 0x03 && !tr.name) tr.name = decodeText(new Uint8Array(d.buffer, d.byteOffset + p, l));
+          else if (type === 0x51 && l === 3) tempos.push({ tick, us: (d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2) });
+          else if (type === 0x58 && l >= 2) sigs.push({ tick, num: d.getUint8(p), den: 1 << d.getUint8(p + 1) });
+          else if (type === 0x2F) { p += l; break; }
+          p += l; continue;
+        }
+        if (st === 0xF0 || st === 0xF7) { p += vlq(); continue; }
+        run = st;
+        const hi = st & 0xF0, ch = st & 15;
+        const a = d.getUint8(p++);
+        const b = (hi === 0xC0 || hi === 0xD0) ? 0 : d.getUint8(p++);
+        if (hi === 0x90 && b > 0) {
+          (open[ch * 128 + a] ||= []).push({ start: tick, vel: b });
+        } else if (hi === 0x80 || hi === 0x90) {
+          const q = open[ch * 128 + a];
+          if (q && q.length) { const o = q.shift(); notes.push({ track: tr.index, ch, pitch: a, vel: o.vel, start: o.start, end: Math.max(tick, o.start + 1) }); }
+        } else if (hi === 0xC0 && tr.program < 0) tr.program = a;
+      }
+      for (const k in open) for (const o of open[k]) notes.push({ track: tr.index, ch: (k / 128) | 0, pitch: k % 128, vel: o.vel, start: o.start, end: tick });
+      tracks.push(tr);
+      p = end;
+    }
+    tempos.sort((x, y) => x.tick - y.tick);
+    sigs.sort((x, y) => x.tick - y.tick);
+    notes.sort((x, y) => x.start - y.start || y.pitch - x.pitch);
+    return { format, ppq, tracks, notes, tempos, sigs };
+  }
+  function decodeText(u8) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8).trim(); }
+    catch { return new TextDecoder('latin1').decode(u8).trim(); }
+  }
+
+  // ---------- sources (one per track + channel)
+  const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
+  const noteName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+
+  function sources(midi) {
+    const map = new Map();
+    for (const n of midi.notes) {
+      const id = n.track + ':' + n.ch;
+      let s = map.get(id);
+      if (!s) { s = { id, track: n.track, ch: n.ch, count: 0, lo: 127, hi: 0, sum: 0, poly: 0 }; map.set(id, s); }
+      s.count++; s.lo = Math.min(s.lo, n.pitch); s.hi = Math.max(s.hi, n.pitch); s.sum += n.pitch;
+    }
+    const list = [...map.values()];
+    // how often notes overlap (chords)
+    for (const s of list) {
+      const ns = midi.notes.filter(n => n.track === s.track && n.ch === s.ch);
+      let ov = 0;
+      for (let i = 1; i < ns.length; i++) if (ns[i].start < ns[i - 1].end - midi.ppq / 16) ov++;
+      s.poly = ns.length ? ov / ns.length : 0;
+      s.avg = s.sum / s.count;
+      const tr = midi.tracks[s.track];
+      s.name = (tr && tr.name) || ('Track ' + (s.track + 1));
+      s.drums = s.ch === 9 || /drum|perc|schlag|beat|kit/i.test(s.name || '');
+    }
+    list.sort((a, b) => a.track - b.track || a.ch - b.ch);
+    return list;
+  }
+
+  // default assignment: bass (lowest) -> voice 3 with the drums, the two busiest
+  // one-note-at-a-time parts -> voices 1 and 2 (higher one on voice 1)
+  function defaultSettings(srcs) {
+    const set = {};
+    for (const s of srcs) set[s.id] = { voice: 0, ins: s.drums ? 'GM' : '.', oct: 0 };
+    const mel = srcs.filter(s => !s.drums);
+    const max = Math.max(1, ...mel.map(s => s.count));
+    const big = mel.filter(s => s.count >= max * 0.05);
+    const bass = big.length > 1 ? big.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
+    const rest = big.filter(s => s !== bass).sort((a, b) => (a.poly > 0.3) - (b.poly > 0.3) || b.count - a.count).slice(0, 2)
+      .sort((a, b) => b.avg - a.avg);
+    if (rest[0]) { set[rest[0].id].voice = 1; set[rest[0].id].ins = '6'; }
+    if (rest[1]) { set[rest[1].id].voice = 2; set[rest[1].id].ins = rest[1].poly > 0.3 ? '7' : 'F'; }
+    if (bass) { set[bass.id].voice = 3; set[bass.id].ins = '5'; }
+    if (!bass && !rest.length && mel[0]) { set[mel[0].id].voice = 1; set[mel[0].id].ins = '6'; }
+    const dr = srcs.filter(s => s.drums).sort((a, b) => b.count - a.count)[0];
+    if (dr) set[dr.id].voice = !rest[1] ? 2 : 3;
+    return set;
+  }
+
+  // GM drums -> shipped instruments (1 kick C-3, 2 snare D-3, 3 closed hat F#3, 4 open hat A#3, C tom, D crash)
+  function drumMap(p) {
+    if (p === 35 || p === 36) return { note: 48, ins: 1 };
+    if (p === 37 || p === 38 || p === 39 || p === 40) return { note: 50, ins: 2 };
+    if (p === 42 || p === 44 || p === 51 || p === 53 || p === 59 || p === 54 || p === 70 || p === 69) return { note: 54, ins: 3 };
+    if (p === 46) return { note: 58, ins: 4 };
+    const tom = { 41: 43, 43: 45, 45: 48, 47: 50, 48: 52, 50: 55 }[p];
+    if (tom) return { note: tom, ins: 12 };
+    if (p === 49 || p === 52 || p === 55 || p === 57) return { note: 48, ins: 13 };
+    return null;
+  }
+
+  // ---------- grid analysis: share of note starts near a row (after the best phase offset)
+  function gridFit(midi, rpb) {
+    const tpr = midi.ppq / rpb, ns = midi.notes;
+    if (!ns.length) return { rpb, off: 0, fit: 1, err: 0 };
+    const measure = off => {
+      let ok = 0, sum = 0;
+      for (const n of ns) { const r = (n.start - off) / tpr, e = Math.abs(r - Math.round(r)); sum += e; if (e <= 0.2) ok++; }
+      return { rpb, off, fit: ok / ns.length, err: sum / ns.length };
+    };
+    let best = measure(0);
+    const step = Math.max(1, Math.round(tpr / 48));
+    for (let off = step; off < tpr; off += step) { const m = measure(off); if (m.err < best.err - 1e-9) best = m; }
+    // an offset that only shaves jitter is not worth it: keep 0 when it fits as well
+    const zero = measure(0);
+    if (zero.fit >= best.fit - 0.005) best = zero;
+    // write the offset as the nearest value between -tpr/2 and +tpr/2
+    if (best.off > tpr / 2) best.off -= tpr;
+    return best;
+  }
+  function suggestGrid(midi) {
+    const all = [2, 3, 4, 6, 8].map(r => gridFit(midi, r));
+    const four = all[2];
+    if (four.fit >= 0.92) {
+      // 2 rows per beat is enough when it fits just as well
+      return all[0].fit >= 0.98 && all[0].fit >= four.fit - 0.005 ? all[0] : four;
+    }
+    for (const g of all) if (g.fit >= 0.92) return g;
+    return all.reduce((b, g) => g.fit > b.fit + 0.02 ? g : b, four);
+  }
+
+  // ---------- conversion
+  // opts: { drumFirst, offset, rpb, settings, prio:{1,2,3:'last'|'high'|'low'}, noteOffs, trimStart, fromBar, toBar, loop, chip, writeIns, title }
+  function convert(midi, srcs, o) {
+    const ppq = midi.ppq, rpb = o.rpb, tpr = ppq / rpb;
+    const sig = midi.sigs[0] || { num: 4, den: 4 };
+    const ticksPerBar = ppq * 4 * sig.num / sig.den;
+    const rowsPerBar = ticksPerBar / tpr;
+    const used = srcs.filter(s => o.settings[s.id] && o.settings[s.id].voice > 0);
+    const usedIds = new Set(used.map(s => s.id));
+    const notes = midi.notes.filter(n => usedIds.has(n.track + ':' + n.ch));
+    const warn = [];
+    if (!notes.length) return { error: 'No voice has a track with notes.' };
+
+    let startTick = Math.max(0, ((o.fromBar || 1) - 1) * ticksPerBar);
+    if (o.trimStart && (o.fromBar || 1) <= 1) {
+      const first = notes[0].start;
+      startTick = Math.floor(first / ticksPerBar) * ticksPerBar;
+    }
+    const endTick = o.toBar ? o.toBar * ticksPerBar : Infinity;
+
+    // events per voice
+    const ev = { 1: [], 2: [], 3: [] };
+    let clipped = 0, dropped = 0;
+    for (const n of notes) {
+      if (n.start < startTick - tpr / 2 || n.start >= endTick) continue;
+      const s = o.settings[n.track + ':' + n.ch];
+      const isDrum = s.ins === 'GM';
+      let note, ins;
+      if (isDrum) {
+        const m = drumMap(n.pitch);
+        if (!m) { dropped++; continue; }
+        note = m.note; ins = m.ins.toString(16).toUpperCase();
+      } else {
+        note = n.pitch + 12 * (s.oct || 0);
+        if (note < 12 || note > 107) { clipped++; while (note < 12) note += 12; while (note > 107) note -= 12; }
+        ins = s.ins;
+      }
+      const off = o.offset || 0;
+      const sr = Math.round((n.start - startTick - off) / tpr);
+      let er = Math.round((Math.min(n.end, endTick) - startTick - off) / tpr);
+      if (er <= sr) er = sr + 1;
+      if (sr < 0) continue;
+      ev[s.voice].push({ sr, er, note, ins, drum: isDrum, vel: n.vel });
+    }
+    if (dropped) warn.push(dropped + ' drum hits without a matching instrument (percussion, for example) were left out.');
+    if (clipped) warn.push(clipped + ' notes were outside C-0 to B-7 and were moved by octaves.');
+
+    let total = 0;
+    for (const v of [1, 2, 3]) for (const e of ev[v]) total = Math.max(total, e.er + 1);
+    if (o.toBar) total = Math.min(total, Math.round((o.toBar - (startTick / ticksPerBar)) * rowsPerBar));
+    const nPat = Math.max(1, Math.ceil(total / 64));
+    const rows = nPat * 64;
+    const grid = [1, 2, 3].map(() => new Array(rows).fill(null));
+    let lost = 0;
+
+    for (const v of [1, 2, 3]) {
+      const list = ev[v].sort((a, b) => a.sr - b.sr);
+      const prio = o.prio[v] || 'last';
+      const g = grid[v - 1];
+      let cur = null, i = 0;
+      for (let r = 0; r < rows; r++) {
+        const st = [];
+        while (i < list.length && list[i].sr === r) st.push(list[i++]);
+                const alive = cur && r < cur.er;
+        let pick = null;
+        if (st.length) {
+          const drums = st.filter(e => e.drum), mel = st.filter(e => !e.drum);
+          const melodyBusy = mel.length || (alive && !cur.drum);
+          if (drums.length && (o.drumFirst || !melodyBusy)) pick = drums.sort((a, b) => drumRank(a) - drumRank(b))[0];
+          else if (mel.length) {
+            mel.sort((a, b) => prio === 'low' ? a.note - b.note : b.note - a.note);
+            const c = mel[0];
+            if (prio === 'last' || !alive || cur.drum) pick = c;
+            else if (prio === 'high' && c.note >= cur.note) pick = c;
+            else if (prio === 'low' && c.note <= cur.note) pick = c;
+          }
+          lost += st.length - (pick ? 1 : 0);
+        }
+        if (pick) { g[r] = { note: noteName(pick.note), ins: pick.ins }; cur = pick; }
+        else if (cur && r === cur.er) {
+          if (o.noteOffs && !cur.drum) g[r] = { note: '===', ins: '.' };
+          cur = null;
+        } else if (cur && r > cur.er) cur = null;
+      }
+    }
+    if (lost) warn.push(lost + ' notes at the same time did not fit into the 3 voices and were left out.');
+
+    const out = assemble(grid, nPat, { rpb, loop: o.loop, chip: o.chip, title: o.title, insLines: o.writeIns ? SHIPPED : null,
+      insComment: 'the 15 shipped ones of WaveChip64', bpm: midi.tempos.length ? 60000000 / midi.tempos[0].us : 120, source: 'MIDI' });
+    if (new Set(midi.tempos.map(t => Math.round(60000000 / t.us))).size > 1) warn.push('The MIDI file changes tempo. The tracker follows the MPC tempo, so set the changes there.');
+    if (sig.num / sig.den !== 1 && 64 % rowsPerBar) warn.push(`Time signature ${sig.num}/${sig.den}: a pattern does not end on a bar line. That is fine.`);
+    return Object.assign(out, { warn, grid, rows, sig });
+  }
+
+  // grid: [3][rows] cells {note, ins} or null; nPat patterns of 64 rows
+  const MAX_PAT = 64;   // WaveChip64 2.5 or later (16 before)
+  function assemble(grid, nPat, o) {
+    const rpb = o.rpb;
+    const chunks = [];
+    for (let k = 0; k < nPat; k++) {
+      const lines = [];
+      for (let r = 0; r < 64; r++) {
+        const R = k * 64 + r;
+        const cells = [0, 1, 2].map(v => grid[v][R]);
+        if (cells.every(c => !c)) continue;
+        lines.push(hex2(r) + ' | ' + cells.map(c => c ? c.note + ' ' + c.ins + ' ... . ..' : '--- . ... . ..').join(' | '));
+      }
+      chunks.push(lines);
+    }
+    const uniq = [], order = [];
+    for (const c of chunks) {
+      const key = c.join('\n');
+      let idx = uniq.findIndex(u => u.key === key);
+      if (idx < 0) { uniq.push({ key, lines: c }); idx = uniq.length - 1; }
+      order.push(idx + 1);
+    }
+    let error = null;
+    if (uniq.length > MAX_PAT) error = `The song needs ${uniq.length} different patterns, the tracker has 64. Shorten it with "To bar"` + (o.source === 'SID' ? ' or pick another tune.' : ', or use fewer rows per beat or fewer tracks.');
+    if (order.length > 64) error = `The song is ${order.length} patterns long, the order list only holds 64. Shorten it with "To bar".`;
+    const bpm = o.bpm;
+    const bars = order.length * 64 / (rpb * 4);
+    const loop = Math.min(Math.max(0, o.loop | 0), order.length - 1);
+    const L = [];
+    L.push('WaveChip64 song');
+    L.push('# ' + (o.title || 'import') + ' - converted from ' + (o.source || 'MIDI'));
+    if (o.comments) L.push(...o.comments.map(c => '# ' + c));
+    L.push(`# MPC: ${+bpm.toFixed(2)} BPM, sequence at least ${Math.ceil(bars)} bars (4/4)`);
+    L.push('rows/beat ' + rpb);
+    L.push('chip ' + (o.chip || '6581'));
+    L.push('order ' + order.map(hex2).join(' '));
+    L.push('loop ' + hex2(loop));
+    L.push('# row | voice 1        | voice 2        | voice 3');
+    uniq.forEach((u, k) => { L.push('pattern ' + hex2(k + 1)); L.push(...u.lines); });
+    if (o.insLines) { L.push('# instruments: ' + (o.insComment || '')); L.push(...o.insLines); }
+    return { text: L.join('\n') + '\n', order, patterns: uniq.length, bars, bpm, error, loop };
+  }
+  const drumRank = e => ({ '1': 0, '2': 1, 'D': 2, 'C': 3, '4': 4, '3': 5 }[e.ins] ?? 9);
+  const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+
+  const SHIPPED = [
+    'instrument 1  adsr 0 7 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 06  table NOI+20 TRI+00 TRI-05 TRI-09 TRI-12 TRI-14 TRI-16',
+    'instrument 2  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 03  table TRI+07 NOI+36 NOI+32 NOI+30',
+    'instrument 3  adsr 0 4 0 0  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48',
+    'instrument 4  adsr 0 9 0 8  filter hp AA 2 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+48',
+    'instrument 5  adsr 0 9 8 3  filter lp 6E 6 +0  pulse 40 +2  ring 0  sync 0  speed 1  loop off  table PUL+00',
+    'instrument 6  adsr 1 9 A 6  filter lp BE 4 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00',
+    'instrument 7  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+04 ...+07 ...+12',
+    'instrument 8  adsr 0 9 C 5  filter off 80 0 +0  pulse 80 -1  ring 0  sync 0  speed 1  loop 00  table PUL+00 ...+03 ...+07 ...+12',
+    'instrument 9  adsr 6 9 C 9  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table TRI+00',
+    'instrument A  adsr 0 9 A 6  filter lp DC 2 +0  pulse 80 +0  ring 0  sync 1  speed 1  loop off  table SAW+00',
+    'instrument B  adsr 0 A 0 A  filter off 80 0 +0  pulse 80 +0  ring 1  sync 0  speed 1  loop off  table TRI+00',
+    'instrument C  adsr 0 8 0 0  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop 07  table NOI+12 TRI+07 TRI+05 TRI+03 TRI+01 TRI+00 TRI-01 TRI-02',
+    'instrument D  adsr 0 B 0 B  filter hp 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table NOI+40',
+    'instrument E  adsr 0 9 6 4  filter lp C8 C -6  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table SAW+00',
+    'instrument F  adsr 0 9 A 8  filter off 80 0 +0  pulse 80 +0  ring 0  sync 0  speed 1  loop off  table PUL+00',
+  ];
+  const INS_NAMES = { '.': 'Preset sound', '1': 'Kick', '2': 'Snare', '3': 'Closed hat', '4': 'Open hat', '5': 'Bass', '6': 'Saw lead', '7': 'Major arp', '8': 'Minor arp', '9': 'Flute', 'A': 'Sync lead', 'B': 'Ring bell', 'C': 'Tom', 'D': 'Crash', 'GM': 'Drums (GM)', 'E': 'Sweep bass', 'F': 'Plain pulse' };
+
+  return { assemble, hex2, parseMidi, sources, defaultSettings, suggestGrid, gridFit, convert, noteName, INS_NAMES };
+})();
+
+// SID file runner: PSID/RSID header, 6502 CPU, minimal C64 (CIA timers, VIC raster IRQ,
+// KERNAL IRQ stubs). Records the SID registers after every player tick.
+const SIDEMU = (() => {
+  const PAL_CLOCK = 985248, NTSC_CLOCK = 1022727;
+
+  function parseHeader(u8) {
+    const s = n => String.fromCharCode(...u8.subarray(n, n + 4));
+    const magic = s(0);
+    if (magic !== 'PSID' && magic !== 'RSID') throw new Error('Not a SID file (the PSID/RSID header is missing).');
+    const w = o => (u8[o] << 8) | u8[o + 1];
+    const ver = w(4), off = w(6);
+    let load = w(8);
+    const init = w(10), play = w(12), songs = w(14), start = w(16);
+    const speed = ((u8[18] << 24) | (u8[19] << 16) | (u8[20] << 8) | u8[21]) >>> 0;
+    const txt = o => { let t = ''; for (let i = o; i < o + 32 && u8[i]; i++) t += String.fromCharCode(u8[i]); return t.trim(); };
+    const flags = ver >= 2 ? w(118) : 0;
+    let data = u8.subarray(off);
+    if (load === 0) { load = data[0] | (data[1] << 8); data = data.subarray(2); }
+    const clock = (flags >> 2) & 3;  // 1 PAL, 2 NTSC
+    return { rsid: magic === 'RSID', ver, load, init, play, songs: Math.max(1, songs), start: Math.max(1, start), speed, flags,
+      name: txt(22), author: txt(54), released: txt(86), ntsc: clock === 2, data };
+  }
+
+  // ---------------------------------------------------------------- 6502
+  const OPS = [
+    'BRK izx,ORA izx,KIL imp,SLO izx,NOP zp,ORA zp,ASL zp,SLO zp,PHP imp,ORA imm,ASL acc,ANC imm,NOP abs,ORA abs,ASL abs,SLO abs',
+    'BPL rel,ORA izy,KIL imp,SLO izy,NOP zpx,ORA zpx,ASL zpx,SLO zpx,CLC imp,ORA aby,NOP imp,SLO aby,NOP abx,ORA abx,ASL abx,SLO abx',
+    'JSR abs,AND izx,KIL imp,RLA izx,BIT zp,AND zp,ROL zp,RLA zp,PLP imp,AND imm,ROL acc,ANC imm,BIT abs,AND abs,ROL abs,RLA abs',
+    'BMI rel,AND izy,KIL imp,RLA izy,NOP zpx,AND zpx,ROL zpx,RLA zpx,SEC imp,AND aby,NOP imp,RLA aby,NOP abx,AND abx,ROL abx,RLA abx',
+    'RTI imp,EOR izx,KIL imp,SRE izx,NOP zp,EOR zp,LSR zp,SRE zp,PHA imp,EOR imm,LSR acc,ALR imm,JMP abs,EOR abs,LSR abs,SRE abs',
+    'BVC rel,EOR izy,KIL imp,SRE izy,NOP zpx,EOR zpx,LSR zpx,SRE zpx,CLI imp,EOR aby,NOP imp,SRE aby,NOP abx,EOR abx,LSR abx,SRE abx',
+    'RTS imp,ADC izx,KIL imp,RRA izx,NOP zp,ADC zp,ROR zp,RRA zp,PLA imp,ADC imm,ROR acc,ARR imm,JMP ind,ADC abs,ROR abs,RRA abs',
+    'BVS rel,ADC izy,KIL imp,RRA izy,NOP zpx,ADC zpx,ROR zpx,RRA zpx,SEI imp,ADC aby,NOP imp,RRA aby,NOP abx,ADC abx,ROR abx,RRA abx',
+    'NOP imm,STA izx,NOP imm,SAX izx,STY zp,STA zp,STX zp,SAX zp,DEY imp,NOP imm,TXA imp,XAA imm,STY abs,STA abs,STX abs,SAX abs',
+    'BCC rel,STA izy,KIL imp,AHX izy,STY zpx,STA zpx,STX zpy,SAX zpy,TYA imp,STA aby,TXS imp,TAS aby,SHY abx,STA abx,SHX aby,AHX aby',
+    'LDY imm,LDA izx,LDX imm,LAX izx,LDY zp,LDA zp,LDX zp,LAX zp,TAY imp,LDA imm,TAX imp,LAX imm,LDY abs,LDA abs,LDX abs,LAX abs',
+    'BCS rel,LDA izy,KIL imp,LAX izy,LDY zpx,LDA zpx,LDX zpy,LAX zpy,CLV imp,LDA aby,TSX imp,LAS aby,LDY abx,LDA abx,LDX aby,LAX aby',
+    'CPY imm,CMP izx,NOP imm,DCP izx,CPY zp,CMP zp,DEC zp,DCP zp,INY imp,CMP imm,DEX imp,AXS imm,CPY abs,CMP abs,DEC abs,DCP abs',
+    'BNE rel,CMP izy,KIL imp,DCP izy,NOP zpx,CMP zpx,DEC zpx,DCP zpx,CLD imp,CMP aby,NOP imp,DCP aby,NOP abx,CMP abx,DEC abx,DCP abx',
+    'CPX imm,SBC izx,NOP imm,ISC izx,CPX zp,SBC zp,INC zp,ISC zp,INX imp,SBC imm,NOP imp,SBC imm,CPX abs,SBC abs,INC abs,ISC abs',
+    'BEQ rel,SBC izy,KIL imp,ISC izy,NOP zpx,SBC zpx,INC zpx,ISC zpx,SED imp,SBC aby,NOP imp,ISC aby,NOP abx,SBC abx,INC abx,ISC abx',
+  ].join(',').split(',').map(t => t.split(' '));
+  const CYC = ('7626335532224466' + '2528446624274477' + '6626335542224466' + '2528446624274477' +
+               '6626335532223466' + '2528446624274477' + '6626335542225466' + '2528446624274477' +
+               '2626333322224444' + '2626444425255555' + '2626333322224444' + '2525444424244444' +
+               '2628335522224466' + '2528446624274477' + '2628335522224466' + '2528446624274477').split('').map(Number);
+
+  function makeC64(hdr) {
+    const ram = new Uint8Array(65536), kern = new Uint8Array(8192);
+    const sid = new Uint8Array(32), vic = new Uint8Array(64);
+    let A = 0, X = 0, Y = 0, S = 0xFF, P = 0x24, PC = 0;
+    let cycles = 0;
+    const TRAP = 1;
+    // ---- KERNAL stubs (only what IRQ/NMI handlers need)
+    const kput = (a, bytes) => bytes.forEach((b, i) => { kern[a - 0xE000 + i] = b; });
+    kput(0xFF48, [0x48, 0x8A, 0x48, 0x98, 0x48, 0x6C, 0x14, 0x03]);        // IRQ entry: push A X Y, JMP ($0314)
+    kput(0xEA31, [0x4C, 0x7E, 0xEA]);                                          // JMP $EA7E
+    kput(0xEA7E, [0xAD, 0x0D, 0xDC, 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40]);      // ack CIA1, pull Y X A, RTI
+    kput(0xFE43, [0x78, 0x6C, 0x18, 0x03]);                                    // NMI: SEI, JMP ($0318)
+    kput(0xFE47, [0x48, 0x8A, 0x48, 0x98, 0x48, 0x4C, 0xBC, 0xFE]);            // default NMI handler
+    kput(0xFEBC, [0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40]);
+    kput(0xFFFA, [0x43, 0xFE, 0xE2, 0xFC, 0x48, 0xFF]);
+    ram[0x0314] = 0x31; ram[0x0315] = 0xEA; ram[0x0316] = 0x66; ram[0x0317] = 0xFE; ram[0x0318] = 0x47; ram[0x0319] = 0xFE;
+    ram[0] = 0x2F; ram[1] = 0x37;
+    ram[0x02A6] = hdr.ntsc ? 0 : 1;   // PAL flag as the KERNAL leaves it
+
+    // ---- CIA
+    const cia = () => ({ ta: 0xFFFF, la: 0xFFFF, tb: 0xFFFF, lb: 0xFFFF, cra: 0, crb: 0, mask: 0, icr: 0, regs: new Uint8Array(16) });
+    const c1 = cia(), c2 = cia();
+    let nmiLine = false;
+    const clockCia = (c, n) => {
+      if (c.cra & 1) {
+        c.ta -= n;
+        while (c.ta < 0) {
+          c.icr |= 1;
+          if (c.cra & 8) { c.cra &= ~1; c.ta = c.la; break; }
+          c.ta += c.la + 1;
+          if ((c.crb & 1) && (c.crb & 0x60) === 0x40) { if (--c.tb < 0) { c.icr |= 2; c.tb = c.lb; } }
+        }
+      }
+      if ((c.crb & 1) && (c.crb & 0x60) === 0) {
+        c.tb -= n;
+        while (c.tb < 0) { c.icr |= 2; if (c.crb & 8) { c.crb &= ~1; c.tb = c.lb; break; } c.tb += c.lb + 1; }
+      }
+    };
+    const ciaRead = (c, r) => {
+      switch (r) {
+        case 4: return c.ta & 255; case 5: return (c.ta >> 8) & 255;
+        case 6: return c.tb & 255; case 7: return (c.tb >> 8) & 255;
+        case 13: { const v = c.icr | ((c.icr & c.mask) ? 0x80 : 0); c.icr = 0; return v; }
+        case 14: return c.cra; case 15: return c.crb;
+        case 0: case 1: return 0xFF;
+        default: return c.regs[r];
+      }
+    };
+    const ciaWrite = (c, r, v) => {
+      c.regs[r] = v;
+      switch (r) {
+        case 4: c.la = (c.la & 0xFF00) | v; break;
+        case 5: c.la = (c.la & 0xFF) | (v << 8); if (!(c.cra & 1)) c.ta = c.la; break;
+        case 6: c.lb = (c.lb & 0xFF00) | v; break;
+        case 7: c.lb = (c.lb & 0xFF) | (v << 8); if (!(c.crb & 1)) c.tb = c.lb; break;
+        case 13: if (v & 0x80) c.mask |= v & 0x1F; else c.mask &= ~(v & 0x1F); break;
+        case 14: if (v & 0x10) c.ta = c.la; c.cra = v & 0xEF; break;
+        case 15: if (v & 0x10) c.tb = c.lb; c.crb = v & 0xEF; break;
+      }
+    };
+
+    // ---- VIC raster
+    const LINE = hdr.ntsc ? 65 : 63, LINES = hdr.ntsc ? 263 : 312;
+    let rline = 0, lineCyc = 0, vicIrq = 0, rcomp = 0;
+    const clockVic = n => {
+      lineCyc += n;
+      while (lineCyc >= LINE) {
+        lineCyc -= LINE;
+        rline = (rline + 1) % LINES;
+        if (rline === rcomp) vicIrq |= 1;
+      }
+    };
+
+    // ---- SID recording
+    const gateEdge = [0, 0, 0];
+    let wroteVoice = 0;
+    let ticks = [];
+    let lastCtrl = [0, 0, 0];
+
+    const io = () => (ram[1] & 3) !== 0 && (ram[1] & 4) !== 0;
+    const kernalIn = () => (ram[1] & 2) !== 0;
+    function rd(a) {
+      if (a >= 0xD000 && a < 0xE000 && io()) {
+        if (a < 0xD400) {
+          const r = a & 0x3F;
+          if (r === 0x12) return rline & 255;
+          if (r === 0x11) return (vic[0x11] & 0x7F) | ((rline >> 1) & 0x80);
+          if (r === 0x19) return vicIrq | (vicIrq & vic[0x1A] ? 0x80 : 0) | 0x70;
+          return vic[r];
+        }
+        if (a < 0xD800) {
+          const r = a & 0x1F;
+          if (r === 0x1B) return (Math.random() * 256) | 0;
+          if (r === 0x1C) return (sid[0x12] & 1) ? 0xC0 : 0;
+          return 0;
+        }
+        if (a >= 0xDC00 && a < 0xDD00) return ciaRead(c1, a & 15);
+        if (a >= 0xDD00 && a < 0xDE00) return ciaRead(c2, a & 15);
+        return ram[a];
+      }
+      if (a >= 0xE000 && kernalIn()) return kern[a - 0xE000];
+      return ram[a];
+    }
+    function wr(a, v) {
+      if (a >= 0xD000 && a < 0xE000 && io()) {
+        if (a < 0xD400) {
+          const r = a & 0x3F;
+          if (r === 0x19) { vicIrq &= ~v & 0x0F; return; }
+          if (r === 0x12) rcomp = (rcomp & 0x100) | v;
+          if (r === 0x11) rcomp = (rcomp & 0xFF) | ((v & 0x80) << 1);
+          vic[r] = v; return;
+        }
+        if (a < 0xD800) {
+          const r = a & 0x1F;
+          if (r < 25) {
+            if (r < 21) wroteVoice = 1;
+            const vo = (r / 7) | 0;
+            if (r % 7 === 4 && vo < 3) {
+              if ((v & 1) && !(lastCtrl[vo] & 1)) gateEdge[vo] = 1;
+              if ((v & 8) && !(lastCtrl[vo] & 8)) gateEdge[vo] |= 2;  // test bit: hard restart style
+              lastCtrl[vo] = v;
+            }
+            sid[r] = v;
+          }
+          return;
+        }
+        if (a >= 0xDC00 && a < 0xDD00) { ciaWrite(c1, a & 15, v); return; }
+        if (a >= 0xDD00 && a < 0xDE00) { ciaWrite(c2, a & 15, v); return; }
+      }
+      ram[a] = v;
+    }
+    const rd16 = a => rd(a) | (rd((a + 1) & 0xFFFF) << 8);
+    const push = v => { ram[0x100 | S] = v; S = (S - 1) & 255; };
+    const pull = () => { S = (S + 1) & 255; return ram[0x100 | S]; };
+    const setNZ = v => { P = (P & 0x7D) | (v & 0x80) | (v ? 0 : 2); return v; };
+
+    function addr(mode) {
+      let a, b;
+      switch (mode) {
+        case 'imm': return PC++;
+        case 'zp': return rd(PC++);
+        case 'zpx': return (rd(PC++) + X) & 255;
+        case 'zpy': return (rd(PC++) + Y) & 255;
+        case 'abs': a = rd16(PC); PC = (PC + 2) & 0xFFFF; return a;
+        case 'abx': a = rd16(PC); PC = (PC + 2) & 0xFFFF; return (a + X) & 0xFFFF;
+        case 'aby': a = rd16(PC); PC = (PC + 2) & 0xFFFF; return (a + Y) & 0xFFFF;
+        case 'ind': a = rd16(PC); PC = (PC + 2) & 0xFFFF; b = (a & 0xFF00) | ((a + 1) & 0xFF); return rd(a) | (rd(b) << 8);
+        case 'izx': b = (rd(PC++) + X) & 255; return ram[b] | (ram[(b + 1) & 255] << 8);
+        case 'izy': b = rd(PC++); return ((ram[b] | (ram[(b + 1) & 255] << 8)) + Y) & 0xFFFF;
+      }
+    }
+    function adc(v) {
+      const c = P & 1;
+      if (P & 8) {
+        let lo = (A & 15) + (v & 15) + c, hi = (A >> 4) + (v >> 4);
+        if (lo > 9) { lo += 6; hi++; }
+        const bin = (A + v + c) & 255;
+        P = (P & 0x3C) | (bin ? 0 : 2) | ((hi << 4) & 0x80) | ((~(A ^ v) & (A ^ (hi << 4)) & 0x80) ? 0x40 : 0);
+        if (hi > 9) hi += 6;
+        if (hi > 15) P |= 1;
+        A = ((hi << 4) | (lo & 15)) & 255;
+      } else {
+        const r = A + v + c;
+        P = (P & 0x3C) | (r > 255 ? 1 : 0) | ((~(A ^ v) & (A ^ r) & 0x80) ? 0x40 : 0);
+        A = setNZ(r & 255);
+      }
+    }
+    function sbc(v) {
+      if (P & 8) {
+        const c = P & 1, r = A - v - (1 - c);
+        let lo = (A & 15) - (v & 15) - (1 - c), hi = (A >> 4) - (v >> 4);
+        if (lo < 0) { lo -= 6; hi--; }
+        if (hi < 0) hi -= 6;
+        P = (P & 0x3C) | (r >= 0 ? 1 : 0) | (((A ^ v) & (A ^ r) & 0x80) ? 0x40 : 0);
+        setNZ(r & 255);
+        A = ((hi << 4) | (lo & 15)) & 255;
+      } else adc(v ^ 255);
+    }
+    const cmp = (r, v) => { const t = r - v; P = (P & 0x7C) | (t >= 0 ? 1 : 0) | (t & 0x80) | ((t & 255) ? 0 : 2); };
+    const asl = v => { P = (P & 0xFE) | (v >> 7); return setNZ((v << 1) & 255); };
+    const lsr = v => { P = (P & 0xFE) | (v & 1); return setNZ(v >> 1); };
+    const rol = v => { const c = P & 1; P = (P & 0xFE) | (v >> 7); return setNZ(((v << 1) | c) & 255); };
+    const ror = v => { const c = P & 1; P = (P & 0xFE) | (v & 1); return setNZ((v >> 1) | (c << 7)); };
+    const branch = cond => { const o = rd(PC++); if (cond) { PC = (PC + ((o ^ 128) - 128)) & 0xFFFF; cycles++; } };
+
+    let irqDepth = 0, killed = false;
+    function step() {
+      const op = rd(PC); PC = (PC + 1) & 0xFFFF;
+      const [m, mode] = OPS[op];
+      let a, v;
+      cycles += CYC[op];
+      switch (m) {
+        case 'LDA': A = setNZ(rd(addr(mode))); break;
+        case 'LDX': X = setNZ(rd(addr(mode))); break;
+        case 'LDY': Y = setNZ(rd(addr(mode))); break;
+        case 'STA': wr(addr(mode), A); break;
+        case 'STX': wr(addr(mode), X); break;
+        case 'STY': wr(addr(mode), Y); break;
+        case 'TAX': X = setNZ(A); break; case 'TAY': Y = setNZ(A); break;
+        case 'TXA': A = setNZ(X); break; case 'TYA': A = setNZ(Y); break;
+        case 'TSX': X = setNZ(S); break; case 'TXS': S = X; break;
+        case 'INX': X = setNZ((X + 1) & 255); break; case 'INY': Y = setNZ((Y + 1) & 255); break;
+        case 'DEX': X = setNZ((X - 1) & 255); break; case 'DEY': Y = setNZ((Y - 1) & 255); break;
+        case 'INC': a = addr(mode); wr(a, setNZ((rd(a) + 1) & 255)); break;
+        case 'DEC': a = addr(mode); wr(a, setNZ((rd(a) - 1) & 255)); break;
+        case 'ADC': adc(rd(addr(mode))); break;
+        case 'SBC': sbc(rd(addr(mode))); break;
+        case 'AND': A = setNZ(A & rd(addr(mode))); break;
+        case 'ORA': A = setNZ(A | rd(addr(mode))); break;
+        case 'EOR': A = setNZ(A ^ rd(addr(mode))); break;
+        case 'CMP': cmp(A, rd(addr(mode))); break;
+        case 'CPX': cmp(X, rd(addr(mode))); break;
+        case 'CPY': cmp(Y, rd(addr(mode))); break;
+        case 'BIT': v = rd(addr(mode)); P = (P & 0x3D) | (v & 0xC0) | ((A & v) ? 0 : 2); break;
+        case 'ASL': if (mode === 'acc') A = asl(A); else { a = addr(mode); wr(a, asl(rd(a))); } break;
+        case 'LSR': if (mode === 'acc') A = lsr(A); else { a = addr(mode); wr(a, lsr(rd(a))); } break;
+        case 'ROL': if (mode === 'acc') A = rol(A); else { a = addr(mode); wr(a, rol(rd(a))); } break;
+        case 'ROR': if (mode === 'acc') A = ror(A); else { a = addr(mode); wr(a, ror(rd(a))); } break;
+        case 'BPL': branch(!(P & 0x80)); break; case 'BMI': branch(P & 0x80); break;
+        case 'BVC': branch(!(P & 0x40)); break; case 'BVS': branch(P & 0x40); break;
+        case 'BCC': branch(!(P & 1)); break; case 'BCS': branch(P & 1); break;
+        case 'BNE': branch(!(P & 2)); break; case 'BEQ': branch(P & 2); break;
+        case 'JMP': PC = addr(mode); break;
+        case 'JSR': a = addr('abs'); v = (PC - 1) & 0xFFFF; push(v >> 8); push(v & 255); PC = a; break;
+        case 'RTS': PC = ((pull() | (pull() << 8)) + 1) & 0xFFFF; break;
+        case 'RTI': P = (pull() & 0xEF) | 0x20; PC = pull() | (pull() << 8); if (irqDepth > 0 && --irqDepth === 0) onTick(); break;
+        case 'BRK': PC = (PC + 1) & 0xFFFF; push(PC >> 8); push(PC & 255); push(P | 0x30); P |= 4; PC = rd16(0xFFFE); irqDepth++; break;
+        case 'PHA': push(A); break; case 'PLA': A = setNZ(pull()); break;
+        case 'PHP': push(P | 0x30); break; case 'PLP': P = (pull() & 0xEF) | 0x20; break;
+        case 'CLC': P &= ~1; break; case 'SEC': P |= 1; break;
+        case 'CLI': P &= ~4; break; case 'SEI': P |= 4; break;
+        case 'CLD': P &= ~8; break; case 'SED': P |= 8; break;
+        case 'CLV': P &= ~0x40; break;
+        case 'NOP': if (mode !== 'imp' && mode !== 'acc') addr(mode); break;
+        // illegal opcodes used by some players
+        case 'LAX': A = X = setNZ(rd(addr(mode))); break;
+        case 'SAX': wr(addr(mode), A & X); break;
+        case 'DCP': a = addr(mode); v = (rd(a) - 1) & 255; wr(a, v); cmp(A, v); break;
+        case 'ISC': a = addr(mode); v = (rd(a) + 1) & 255; wr(a, v); sbc(v); break;
+        case 'SLO': a = addr(mode); v = asl(rd(a)); wr(a, v); A = setNZ(A | v); break;
+        case 'RLA': a = addr(mode); v = rol(rd(a)); wr(a, v); A = setNZ(A & v); break;
+        case 'SRE': a = addr(mode); v = lsr(rd(a)); wr(a, v); A = setNZ(A ^ v); break;
+        case 'RRA': a = addr(mode); v = ror(rd(a)); wr(a, v); adc(v); break;
+        case 'ANC': A = setNZ(A & rd(addr(mode))); P = (P & 0xFE) | (A >> 7); break;
+        case 'ALR': A = lsr(A & rd(addr(mode))); break;
+        case 'ARR': A = ror(A & rd(addr(mode))); P = (P & 0xBE) | ((A >> 6) & 1) | (((A >> 6) ^ (A >> 5)) & 1 ? 0x40 : 0); break;
+        case 'AXS': v = (A & X) - rd(addr(mode)); P = (P & 0x7C) | (v >= 0 ? 1 : 0); X = setNZ(v & 255); break;
+        case 'LAS': A = X = S = setNZ(rd(addr(mode)) & S); break;
+        case 'XAA': A = setNZ(X & rd(addr(mode))); break;
+        case 'AHX': case 'TAS': case 'SHY': case 'SHX': addr(mode); break;
+        case 'KIL': killed = true; PC = (PC - 1) & 0xFFFF; break;
+      }
+    }
+
+    function onTick(force) {
+      const regs = sid.slice(0, 25);
+      if (!force && !wroteVoice && !(gateEdge[0] | gateEdge[1] | gateEdge[2])) return;
+      ticks.push({ c: cycles, regs, edge: gateEdge.slice() });
+      gateEdge[0] = gateEdge[1] = gateEdge[2] = 0; wroteVoice = 0;
+    }
+    function irqPending() { return ((c1.icr & c1.mask & 0x1F) !== 0) || ((vicIrq & vic[0x1A] & 0x0F) !== 0); }
+    function interrupt(vec) {
+      push(PC >> 8); push(PC & 255); push((P & 0xEF) | 0x20); P |= 4;
+      PC = rd16(vec); irqDepth++; cycles += 7;
+    }
+    function clock(n) { clockCia(c1, n); clockCia(c2, n); clockVic(n); }
+
+    // run code until it returns to TRAP (JSR) or the cycle budget is spent
+    function call(addr, a, budget, allowIrq) {
+      A = a & 255; X = 0; Y = 0;
+      push((TRAP - 1) >> 8); push((TRAP - 1) & 255);
+      PC = addr;
+      const end = cycles + budget;
+      while (cycles < end && !killed) {
+        if (PC === TRAP) return true;
+        const c0 = cycles;
+        step();
+        clock(cycles - c0);
+        if (allowIrq) service();
+      }
+      return false;
+    }
+    function service() {
+      const c2irq = (c2.icr & c2.mask & 0x1F) !== 0;
+      if (c2irq && !nmiLine) { nmiLine = true; interrupt(0xFFFA); return; }
+      if (!c2irq) nmiLine = false;
+      if (!(P & 4) && irqPending()) interrupt(0xFFFE);
+    }
+    // let time pass with the CPU idle (or running a main loop) and IRQs on
+    function runFor(n, mainLoop) {
+      const end = cycles + n;
+      while (cycles < end && !killed) {
+        if (PC === TRAP && irqDepth === 0 && !mainLoop) {
+          // idle: jump ahead to the next event in small steps
+          const d = Math.min(LINE, end - cycles);
+          cycles += d; clock(d);
+          service();
+          continue;
+        }
+        const c0 = cycles;
+        step();
+        clock(cycles - c0);
+        service();
+      }
+    }
+
+    return {
+      ram, load(data, at) { ram.set(data.subarray(0, Math.min(data.length, 65536 - at)), at); },
+      call, runFor, service, clock: n => { cycles += n; clock(n); },
+      setupRsidTimer() { c1.la = hdr.ntsc ? 0x4295 : 0x4025; c1.ta = c1.la; c1.cra = 1; c1.mask = 1; },
+      get cycles() { return cycles; }, get pc() { return PC; }, set pc(v) { PC = v; }, get killed() { return killed; },
+      get irqDepth() { return irqDepth; }, setI(on) { P = on ? P | 4 : P & ~4; },
+      get ticks() { return ticks; }, onTick, takeTicks() { const t = ticks; ticks = []; return t; },
+      cia1: c1, vicEnabled: () => vic[0x1A] & 1, ciaRate: () => (c1.cra & 1) ? c1.la : 0,
+    };
+  }
+
+  // run a tune; returns { ticks: [{t, regs, edge}], clock, rate, info }
+  function run(u8, opts = {}) {
+    const hdr = parseHeader(u8);
+    const sub = Math.min(Math.max(1, opts.subtune || hdr.start), hdr.songs);
+    const seconds = Math.min(opts.seconds || 120, 600);
+    const clk = hdr.ntsc ? NTSC_CLOCK : PAL_CLOCK;
+    const m = makeC64(hdr);
+    m.load(hdr.data, hdr.load);
+    const init = hdr.init || hdr.load;
+    const total = seconds * clk;
+    const info = { name: hdr.name, author: hdr.author, released: hdr.released, songs: hdr.songs, subtune: sub, rsid: hdr.rsid, ntsc: hdr.ntsc, warn: [] };
+    const frame = hdr.ntsc ? 17045 : 19656;
+    if (!hdr.rsid && hdr.play) {
+      // PSID: call init, then play once per frame (or at the CIA rate if the speed bit is set)
+      m.setI(true);
+      if (!m.call(init, sub - 1, 2e6, false)) info.warn.push('The tune\'s start routine did not return.');
+      m.takeTicks();
+      const cia = (hdr.speed >>> Math.min(sub - 1, 31)) & 1;
+      const period = cia && m.ciaRate() ? m.ciaRate() + 1 : frame;
+      info.rate = clk / period;
+      const t0 = m.cycles;
+      while (m.cycles - t0 < total && !m.killed) {
+        const start = m.cycles;
+        m.call(hdr.play, 0, period * 4, false);
+        m.onTick(true);
+        const used = m.cycles - start;
+        if (used < period) m.clock(period - used);
+      }
+      info.ticks = m.takeTicks().map(k => ({ t: (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
+    } else {
+      // RSID (or PSID without play address): init sets up its own interrupts
+      if (hdr.rsid) m.setupRsidTimer();
+      m.setI(false);
+      const back = m.call(init, sub - 1, 4e6, true);
+      const t0 = m.cycles;
+      m.takeTicks();
+      m.runFor(total, !back);
+      info.ticks = m.takeTicks().map(k => ({ t: (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
+      if (!back) info.warn.push('The tune runs its own main loop.');
+      const n = info.ticks.length;
+      info.rate = n > 1 ? (n - 1) / (info.ticks[n - 1].t - info.ticks[0].t) : 0;
+    }
+    if (m.killed) info.warn.push('The player crashed (unknown instruction). The result may be incomplete.');
+    if (!info.ticks.length) throw new Error('The player made no sound. This SID file cannot be played here.');
+    info.clock = clk;
+    return info;
+  }
+
+  return { parseHeader, run, PAL_CLOCK, NTSC_CLOCK };
+})();
+
+// SID register log -> WaveChip64 tracker song: notes, row grid, instruments (needs WC and SIDEMU)
+const SIDCONV = (() => {
+  const WAVES = ['...', 'TRI', 'SAW', 'PUL', 'NOI', 'T+S', 'T+P', 'S+P', 'TSP'];
+  const waveOf = ctrl => {
+    if (ctrl & 8) return 0;                       // test bit: silent
+    const w = ctrl >> 4;
+    if (w & 8) return 4;                          // noise (and noise combos)
+    return [0, 1, 2, 5, 3, 6, 7, 8][w & 7];       // tri saw t+s pul t+p s+p tsp
+  };
+
+  // 1) frames: resample the ticks to the player's frame rate, OR the gate edges together
+  function frames(info) {
+    const ticks = info.ticks;
+    const gaps = [];
+    for (let i = 1; i < ticks.length && gaps.length < 4000; i++) gaps.push(ticks[i].t - ticks[i - 1].t);
+    gaps.sort((a, b) => a - b);
+    let dt = gaps.length ? gaps[gaps.length >> 1] : 0.02;
+    let multi = false;
+    if (dt >= 0.012) {
+      // one frame per player call: keep the ticks as they are
+      // player calls that wrote nothing were not logged: fill them back in so time stays right
+      const out = [];
+      for (let i = 0; i < ticks.length; i++) {
+        if (i) { const k = Math.round((ticks[i].t - ticks[i - 1].t) / dt); for (let j = 1; j < k && j < 50; j++) out.push({ regs: ticks[i - 1].regs, edge: [0, 0, 0] }); }
+        out.push({ regs: ticks[i].regs, edge: ticks[i].edge });
+      }
+      const span = ticks[ticks.length - 1].t - ticks[0].t;
+      return { frames: out, dt: out.length > 1 ? span / (out.length - 1) : dt, multi };
+    }
+    dt = info.ntsc ? 1 / 59.83 : 1 / 50.125; multi = true;
+    const n = Math.ceil((ticks[ticks.length - 1].t + 1e-9) / dt) + 1;
+    const out = new Array(n);
+    let k = 0, regs = new Uint8Array(25);
+    for (let i = 0; i < n; i++) {
+      const end = (i + 0.5) * dt;
+      const edge = [0, 0, 0];
+      while (k < ticks.length && ticks[k].t < end) { regs = ticks[k].regs; for (let v = 0; v < 3; v++) edge[v] |= ticks[k].edge[v]; k++; }
+      out[i] = { regs, edge };
+    }
+    return { frames: out, dt, multi };
+  }
+
+  const pitchOf = (freq, clock) => freq ? 69 + 12 * Math.log2(freq * clock / 16777216 / 440) : null;
+
+  // 2) notes per voice
+  function notes(fr, clock, multi) {
+    const voices = [[], [], []];
+    for (let v = 0; v < 3; v++) {
+      const b = v * 7;
+      let cur = null, prevGate = 0;
+      for (let i = 0; i < fr.length; i++) {
+        const r = fr[i].regs, ctrl = r[b + 4], gate = ctrl & 1;
+        const rising = multi ? (gate && !prevGate) : ((fr[i].edge[v] & 1) || (gate && !prevGate));
+        const p = pitchOf(r[b] | (r[b + 1] << 8), clock);
+        if (rising) {
+          const same = cur && cur.end === null && i - cur.start < 2;
+          if (!same) {
+            if (cur && cur.end === null) cur.end = i;
+            cur = { v, start: i, end: null, frames: [] };
+            voices[v].push(cur);
+          }
+        } else if (cur && cur.end === null && !gate) cur.end = i;
+        if (cur && (cur.end === null || i - cur.start < 48) && cur.frames.length < 64)
+          cur.frames.push({ w: waveOf(ctrl), p, gate, pw: r[b + 2] | ((r[b + 3] & 15) << 8), ad: r[b + 5], sr: r[b + 6],
+            ring: (ctrl >> 2) & 1, sync: (ctrl >> 1) & 1,
+            filt: (r[23] >> v) & 1, cut: (r[21] & 7) | (r[22] << 3), res: r[23] >> 4, mode: r[24] & 0x70 });
+        prevGate = gate;
+      }
+      if (cur && cur.end === null) cur.end = fr.length;
+    }
+    return voices;
+  }
+
+  // 3) base note and instrument signature of one note
+  function describe(n) {
+    const f = n.frames.filter(x => x.gate || n.frames.indexOf(x) === 0);
+    const tonal = f.filter(x => x.w && x.w !== 4 && x.p !== null);
+    let base;
+    if (tonal.length) {
+      const cnt = new Map();
+      tonal.slice(0, 32).forEach((x, i) => { const k = Math.round(x.p); const c = cnt.get(k) || { n: 0, first: i }; c.n++; cnt.set(k, c); });
+      base = [...cnt.entries()].sort((a, b) => b[1].n - a[1].n || a[1].first - b[1].first)[0][0];
+    } else base = 48;                                       // pure noise: drum, play it at C-3
+    base = Math.max(12, Math.min(107, base));
+    let steps = f.slice(0, 48).map(x => ({ w: x.w, o: x.p === null ? 0 : Math.max(-48, Math.min(48, Math.round(x.p) - base)) }));
+    const x0 = n.frames[0];
+    // arpeggios: the player's cycle can be at any point when the note starts; start it on its lowest note
+    const t = table(steps);
+    if (t.loop >= 0 && t.speed === 1) {
+      const cyc = t.steps.slice(t.loop), offs = cyc.map(c => c.o);
+      if (cyc.length >= 2 && new Set(offs).size >= 2 && cyc.every(c => c.w === cyc[0].w)) {
+        const lo = Math.min(...offs);
+        // the rotation that reads smallest, so every phase of one chord gives the same table
+        let rot = null;
+        for (let k = 0; k < cyc.length; k++) {
+          const r = cyc.slice(k).concat(cyc.slice(0, k)).map(c => ({ w: c.w, o: c.o - lo }));
+          if (!rot || r.map(c => c.o).join() < rot.map(c => c.o).join()) rot = r;
+        }
+        let pre = t.steps.slice(0, t.loop).map(c => ({ w: c.w, o: c.w === 4 ? c.o : c.o - lo }));
+        const inCycle = new Set(rot.map(c => c.w + ':' + c.o));
+        if (pre.every(c => inCycle.has(c.w + ':' + c.o))) pre = [];
+        base = Math.max(12, Math.min(107, base + lo));
+        steps.length = 0;
+        for (const c of pre) steps.push(c);
+        while (steps.length < 48) steps.push(rot[(steps.length - pre.length) % rot.length]);
+        n.arp = true;
+      }
+    }
+    n.base = base;
+    n.steps = steps;
+    n.ad = x0.ad; n.sr = x0.sr; n.ring = x0.ring; n.sync = x0.sync;
+    n.pw = x0.pw >> 4;
+    const pws = f.slice(0, 12).map(x => x.pw);
+    n.pwSweep = pws.length > 2 ? clampS(Math.round((pws[pws.length - 1] - pws[0]) / (pws.length - 1) / 16)) : 0;
+    n.filter = x0.filt ? (x0.mode & 0x10 ? 1 : x0.mode & 0x20 ? 2 : x0.mode & 0x40 ? 3 : 0) : 0;
+    n.cut = x0.cut >> 3; n.res = x0.res;
+    const cs = f.slice(0, 12).map(x => x.cut);
+    n.cutSweep = n.filter && cs.length > 2 ? clampS(Math.round((cs[cs.length - 1] - cs[0]) / (cs.length - 1) / 8)) : 0;
+    n.key = [n.ad, n.sr, n.ring, n.sync, n.filter, steps.slice(0, 4).map(s => s.w === 4 ? 'N' : s.w + ':' + s.o).join(' ')].join('|');
+    return n;
+  }
+  const clampS = v => Math.max(-32, Math.min(31, v));
+
+  // compact table: speed, steps, loop (WaveChip: up to 16 steps, loop or stay on the last)
+  function table(steps) {
+    let best = null;
+    for (const speed of [1, 2, 3, 4]) {
+      const s = [];
+      for (let i = 0; i < steps.length; i += speed) s.push(steps[i]);
+      // every run of `speed` frames must be equal, else this speed loses detail
+      let lossy = 0;
+      for (let i = 0; i < steps.length; i++) { const a = steps[i], b = steps[i - (i % speed)]; if (a.w !== b.w || a.o !== b.o) lossy++; }
+      if (speed > 1 && lossy > steps.length * 0.05) break;
+      const eq = (a, b) => a.w === b.w && a.o === b.o;
+      for (let total = 1; total <= 16; total++) {
+        let found = null;
+        for (let L = 0; L < total && !found; L++) {
+          const P = total - L;
+          let bad = 0;
+          for (let i = L; i < s.length; i++) if (!eq(s[i], s[L + ((i - L) % P)])) bad++;
+          if (bad <= Math.max(0, (s.length - L) * 0.08)) found = { speed, n: total, loop: P === 1 ? -1 : L, steps: s.slice(0, total) };
+        }
+        if (found) { if (!best || found.n * found.speed < best.n * best.speed) best = found; break; }
+      }
+    }
+    if (!best) best = { speed: 1, n: Math.min(16, steps.length), loop: -1, steps: steps.slice(0, 16) };
+    return best;
+  }
+
+  // 4) group notes into at most 35 instruments (1-9, A-Z; WaveChip64 2.5 or later)
+  const IDS = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ', MAX_INS = IDS.length;
+  function instruments(all) {
+    const groups = new Map();
+    for (const n of all) { let g = groups.get(n.key); if (!g) { g = { key: n.key, notes: [] }; groups.set(n.key, g); } g.notes.push(n); }
+    // a short note shows only the start of its sound: it belongs to the most used longer sound that starts the same
+    const parts = g => { const p = g.key.split('|'); return { set: p.slice(0, 5).join('|'), st: p[5].split(' ') }; };
+    for (const g of [...groups.values()].sort((a, b) => parts(a).st.length - parts(b).st.length)) {
+      const a = parts(g);
+      if (a.st.length >= 4) continue;
+      let best = null;
+      for (const h of groups.values()) {
+        if (h === g) continue;
+        const b = parts(h);
+        if (b.set === a.set && b.st.length > a.st.length && a.st.every((x, i) => x === b.st[i]) && (!best || h.notes.length > best.notes.length)) best = h;
+      }
+      if (best) { best.notes.push(...g.notes); groups.delete(g.key); }
+    }
+    const list = [...groups.values()].sort((a, b) => b.notes.length - a.notes.length);
+    const keep = list.slice(0, MAX_INS);
+    keep.forEach((g, i) => {
+      g.id = IDS[i];
+      const rep = g.notes.reduce((a, b) => (b.steps.length > a.steps.length ? b : a));
+      g.rep = rep;
+      g.tab = table(rep.steps);
+    });
+    // the rest go to the nearest kept group
+    const dist = (a, b) => {
+      let d = 0;
+      for (let i = 0; i < 4; i++) { const x = a.steps[i], y = b.rep.steps[i]; if (!x || !y) { d += 1; continue; } if (x.w !== y.w) d += 3; else if (x.o !== y.o) d += 0.5 + Math.min(1.5, Math.abs(x.o - y.o) / 12); }
+      d += Math.abs((a.ad >> 4) - (b.rep.ad >> 4)) / 4 + Math.abs((a.ad & 15) - (b.rep.ad & 15)) / 4 + Math.abs((a.sr >> 4) - (b.rep.sr >> 4)) / 4;
+      return d;
+    };
+    let moved = 0;
+    for (const g of list.slice(MAX_INS)) {
+      moved += g.notes.length;
+      const near = keep.reduce((a, b) => (dist(g.notes[0], b) < dist(g.notes[0], a) ? b : a));
+      for (const n of g.notes) near.notes.push(n);
+    }
+    for (const g of keep) for (const n of g.notes) n.ins = g.id;
+    return { kept: keep, merged: list.length - keep.length, share: moved / Math.max(1, all.length) };
+  }
+
+  function insLine(g) {
+    const r = g.rep, t = g.tab, h = v => v.toString(16).toUpperCase();
+    const flt = ['off', 'lp', 'bp', 'hp'][r.filter];
+    const sg = v => (v >= 0 ? '+' : '') + v;
+    const steps = t.steps.map(s => (s.w ? WAVES[s.w] : '...') + (s.o >= 0 ? '+' : '-') + String(Math.abs(s.o)).padStart(2, '0')).join(' ');
+    return `instrument ${g.id}  adsr ${h(r.ad >> 4)} ${h(r.ad & 15)} ${h(r.sr >> 4)} ${h(r.sr & 15)}  filter ${flt} ${h(r.cut).padStart(2, '0')} ${h(r.res)} ${sg(r.filter ? r.cutSweep : 0)}  pulse ${h(r.pw).padStart(2, '0')} ${sg(r.pwSweep)}  ring ${r.ring}  sync ${r.sync}  speed ${t.speed}  loop ${t.loop < 0 ? 'off' : h(t.loop).padStart(2, '0')}  table ${steps}`;
+  }
+
+  // 5) frames per row (may be fractional): from the gaps between note starts in each voice
+  function suggestSpeed(voiceNotes, dt) {
+    const gaps = [], starts = [];
+    for (const v of voiceNotes) for (let i = 0; i < v.length; i++) {
+      starts.push(v[i].start);
+      if (i) { const d = v[i].start - v[i - 1].start; if (d >= 2 && d <= 400) gaps.push(d); }
+    }
+    if (gaps.length < 4) return { s: 6, off: 0, fit: 0 };
+    const cands = [];
+    for (let s = 2; s <= 24.001; s += 0.01) {
+      let ok = 0, err = 0;
+      for (const d of gaps) { const r = d / s, e = Math.abs(r - Math.round(r)); err += Math.round(r) >= 1 ? e : 0.5; if (e <= 0.15 && Math.round(r) >= 1) ok++; }
+      cands.push({ s: Math.round(s * 100) / 100, fit: ok / gaps.length, err: err / gaps.length });
+    }
+    // local minima of the error: the real periods and their multiples
+    const mins = cands.filter((c, i) => i > 0 && i < cands.length - 1 && c.err <= cands[i - 1].err && c.err <= cands[i + 1].err);
+    const top = Math.max(...mins.map(c => c.fit));
+    const good = mins.filter(c => c.fit >= Math.min(0.9, top - 0.03));
+    const bpmOf = c => 60 / (c.s * dt * 4);
+    const nice = good.filter(c => bpmOf(c) >= 70 && bpmOf(c) <= 190);
+    const pickFrom = nice.length ? nice : good;
+    const pick = pickFrom.reduce((x, y) => (y.s > x.s ? y : x));
+    // phase offset over the absolute start frames
+    let best = null;
+    for (let k = 0; k < 40; k++) {
+      const off = pick.s * k / 40;
+      let ok = 0, err = 0;
+      for (const f of starts) { const r = (f - off) / pick.s, e = Math.abs(r - Math.round(r)); err += e; if (e <= 0.25) ok++; }
+      if (!best || err / starts.length < best.err) best = { s: pick.s, off: Math.round(off * 100) / 100, fit: ok / starts.length, err: err / starts.length };
+    }
+    return best;
+  }
+
+  // 6) loop: the earliest point a from which the row stream repeats with period p
+  function findLoop(keys) {
+    let best = null;
+    let end = keys.length; while (end > 0 && keys[end - 1] === '-|-|-') end--;
+    for (let p = 32; p <= (end - 64) / 2; p++) {
+      const m = end - p - 64;      // the last rows may be cut off mid-note
+      // bad[i]: row i differs from row i+p; walk back from the end while the mismatch stays under 3 %
+      let bad = 0, a = -1;
+      for (let i = m - 1; i >= 0; i--) {
+        if (keys[i] !== keys[i + p]) bad++;
+        const len = m - i;
+        const need = Math.min(p, Math.max(192, p * 0.5));     // at least half a period seen twice
+        if (len >= need && bad <= len * 0.03) a = i;
+        if (len >= need && bad > len * 0.03 + 4) break;
+      }
+      if (a >= 0) {
+        a = Math.ceil(a / 64) * 64;               // the loop starts on a pattern boundary at or after a
+        if (a + p <= end && (!best || a + p < best.a + best.p)) best = { a, p };
+      }
+    }
+    return best;
+  }
+
+  // the whole conversion. o: { rpb, speed (frames/row, 0 = auto), offset, loopDetect, fromBar, toBar, title, chip, noteOffs, voiceOn:[1,1,1] }
+  function analyse(info) {
+    const { frames: fr, dt, multi } = frames(info);
+    const vn = notes(fr, info.clock, multi);
+    const all = [].concat(...vn);
+    for (const n of all) describe(n);
+    const ins = instruments(all);
+    const sp = suggestSpeed(vn, dt);
+    return { info, fr, dt, multi, vn, ins, sp };
+  }
+
+  function convert(an, o) {
+    const s = o.speed || an.sp.s, off = o.speed ? (o.offset || 0) : an.sp.off;
+    const warn = [];
+    // rows follow the music: a slowly adjusting phase absorbs drift and skipped frames
+    const all = [];
+    an.vn.forEach((list, v) => list.forEach((n, i) => all.push({ n, v, i })));
+    all.sort((x, y) => x.n.start - y.n.start || x.v - y.v);
+    let phase = off, onGrid = 0, lastRowN = -1, miss = 0;
+    for (const x of all) {
+      const f = x.n.start;
+      const r = Math.max(lastRowN >= 0 ? lastRowN : 0, Math.round((f - phase) / s));
+      const e = f - (phase + r * s);
+      if (Math.abs(e) <= s * 0.25) { onGrid++; miss = 0; } else miss++;
+      if (Math.abs(e) <= s * 0.2) phase += e * 0.35;
+      else if (miss >= 6) { phase += e; miss = 0; }      // lost the beat (tempo change): lock on again
+      x.n.row = r;
+      x.n.endRow = r + Math.max(1, Math.round((x.n.end - x.n.start) / s));
+      lastRowN = r;
+    }
+    const fit = all.length ? onGrid / all.length : 1;
+    let lastRow = 0;
+    for (const x of all) lastRow = Math.max(lastRow, x.n.endRow);
+    let rows = lastRow + 1;
+    const grid = [0, 1, 2].map(() => new Array(rows).fill(null));
+    let lost = 0;
+    an.vn.forEach((list, v) => {
+      if (o.voiceOn && !o.voiceOn[v]) return;
+      const g = grid[v];
+      list.forEach((n, i) => {
+        const r = n.row;
+        if (g[r] && g[r].note !== '===') { lost++; return; }
+        g[r] = { note: WC.noteName(n.base), ins: n.ins || '.' };
+        const next = list[i + 1];
+        const er = n.endRow;
+        if (o.noteOffs && n.end < (next ? next.start : Infinity) && er > r && er < rows && (!next || next.row > er) && !g[er]) g[er] = { note: '===', ins: '.' };
+      });
+    });
+    if (lost) warn.push(lost + ' notes shared a row with another note and were left out (grid too coarse?).');
+
+    // cut to the bar range, then find the loop
+    const rpb = o.rpb, rowsPerBar = rpb * 4;
+    let from = Math.max(0, ((o.fromBar || 1) - 1) * rowsPerBar);
+    if (o.trimStart && (o.fromBar || 1) <= 1) {
+      let first = rows;
+      for (const g of grid) { const k = g.findIndex(c => c && c.note !== '==='); if (k >= 0) first = Math.min(first, k); }
+      if (first < rows) from = Math.floor(first / rowsPerBar) * rowsPerBar;
+    }
+    let to = o.toBar ? Math.min(rows, o.toBar * rowsPerBar) : rows;
+    let cut = grid.map(g => g.slice(from, to));
+    rows = cut[0].length;
+    let loop = o.loop | 0, loopNote = '';
+    if (o.loopDetect) {
+      const keys = [];
+      for (let r = 0; r < rows; r++) keys.push(cut.map(g => g[r] && g[r].note !== '===' ? g[r].note : '-').join('|'));
+      const L = findLoop(keys);
+      if (L && L.p % 64 === 0) {
+        // move the loop start onto a pattern boundary with empty rows in front
+        const pad = (64 - (L.a % 64)) % 64;
+        cut = cut.map(g => new Array(pad).fill(null).concat(g.slice(0, L.a + L.p)));
+        rows = pad + L.a + L.p; loop = (pad + L.a) / 64;
+        loopNote = `Loop found: from position ${WC.hex2(loop)}, ${L.p / 64} patterns long` + (pad ? ` (with ${pad} empty rows added at the start).` : '.');
+      } else if (L) {
+        cut = cut.map(g => g.slice(0, L.a + L.p)); rows = L.a + L.p;
+        loopNote = `The song repeats after ${L.p} rows, which is not a whole number of patterns. At the end it jumps to the start instead of the loop. Try other rows per beat or frames per row.`;
+      } else loopNote = 'No repeat found. At the end the song jumps to the start. Reading more seconds may help.';
+    }
+    const nPat = Math.max(1, Math.ceil(rows / 64));
+    for (const g of cut) while (g.length < nPat * 64) g.push(null);
+    const rowSec = s * an.dt;
+    const bpm = 60 / (rowSec * rpb);
+    const inf = an.info;
+    const out = WC.assemble(cut, nPat, {
+      rpb, loop, chip: o.chip, title: o.title, insLines: an.ins.kept.map(insLine), insComment: 'measured from the SID tune', bpm, source: 'SID',
+      comments: [`${inf.name} / ${inf.author}${inf.released ? ' (' + inf.released + ')' : ''}, subtune ${inf.subtune} of ${inf.songs}`,
+        `${+(1 / an.dt).toFixed(2)} player frames per second, ${s} frames per row`],
+    });
+    if (an.multi) warn.push('The player runs more than 50 times a second (multispeed). Fast effects are lost.');
+    if (an.ins.merged) warn.push(`Found ${an.ins.kept.length + an.ins.merged} different sounds. The tracker has 35 instruments, so the ${an.ins.merged} rarest use the closest match (${Math.max(1, Math.round(an.ins.share * 100))} % of the notes).`);
+    if (fit < 0.9) warn.push(`Only ${Math.round(fit * 100)} % of the notes are on the grid. The tune probably changes speed.`);
+    if (inf.warn.length) warn.push(...inf.warn);
+    if (loopNote) warn.push(loopNote);
+    return Object.assign(out, { warn, grid: cut, rows: nPat * 64, speed: s, offset: off, fit });
+  }
+
+  return { analyse, convert, table, WAVES };
+})();
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const INS_OPTS = ['GM','.','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'];
+let midi = null, srcs = [], set = {}, grids = {}, res = null, view = 0, fileName = '', rawB64 = null;
+let mode = 'midi', sidRaw = null, sidHdr = null, sidAn = null, sidSub = 1, sidSecs = 240, spdOver = 0, voiceOn = [1, 1, 1], sidKinds = {};
+
+// ---------- demo song (own little tune, built in code)
+function demoMidi() {
+  const ppq = 96, s = ppq / 4, notes = [];
+  const add = (track, ch, pitch, st, len) => notes.push({ track, ch, pitch, vel: 100, start: st * s, end: (st + len) * s });
+  const chords = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
+  const mel = [76, 74, 72, 74, 76, 76, 76, -1, 74, 74, 74, -1, 76, 79, 79, -1];
+  for (let bar = 0; bar < 16; bar++) {
+    const c = chords[bar % 4], b = bar * 16;
+    [0, 3, 8, 11].forEach((k, j) => add(1, 1, c[0] - 24 + (j % 2 ? 12 : 0), b + k, 1));
+    for (let k = 0; k < 16; k += 2) add(2, 2, c[(k / 2) % 3] + 12, b + k, 1);
+    if (bar >= 4) mel.forEach((p, k) => { if (p > 0 && k % 2 === 0) add(0, 0, p - (bar % 4 === 1 ? 2 : 0), b + k, 2); });
+    for (const k of [4, 12]) add(3, 9, 38, b + k, 1);
+    for (const k of [2, 6, 10, 14]) add(3, 9, 42, b + k, 1);
+    if (bar % 4 === 3) add(3, 9, 38, b + 15, 1);
+  }
+  notes.sort((x, y) => x.start - y.start || y.pitch - x.pitch);
+  return { format: 1, ppq, notes, tempos: [{ tick: 0, us: 60000000 / 125 }], sigs: [{ tick: 0, num: 4, den: 4 }],
+    tracks: [{ index: 0, name: 'Melody' }, { index: 1, name: 'Bass' }, { index: 2, name: 'Chords' }, { index: 3, name: 'Drums' }] };
+}
+
+// ---------- load
+function useMidi(m, name) {
+  mode = 'midi'; document.body.classList.remove('sid');
+  midi = m; fileName = name;
+  srcs = WC.sources(midi);
+  set = WC.defaultSettings(srcs);
+  grids = {};
+  for (const r of [2, 3, 4, 6, 8]) grids[r] = WC.gridFit(midi, r);
+  const g = WC.suggestGrid(midi);
+  $('rpb').innerHTML = [2, 3, 4, 6, 8].map(r => `<option value="${r}">${r} · ${Math.round(grids[r].fit * 100)} %</option>`).join('');
+  $('rpb').value = g.rpb;
+  $('name').value = cleanName(name.replace(/\.(mid|midi)$/i, ''));
+  $('fname').textContent = name + ' · ' + midi.notes.length + ' notes · ' + bpm().toFixed(1) + ' BPM';
+  view = 0;
+  drawSrcs(); run();
+}
+function cleanName(s) { return (s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'midi song').slice(0, 28); }
+const b64 = u => { let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
+const bpm = () => midi && midi.tempos.length ? 60000000 / midi.tempos[0].us : 120;
+async function loadFile(f) {
+  if (!f) return;
+  try {
+    const buf = await f.arrayBuffer();
+    const head = String.fromCharCode(...new Uint8Array(buf.slice(0, 4)));
+    if (head === 'PSID' || head === 'RSID') {
+      rawB64 = buf.byteLength < 400000 ? b64(new Uint8Array(buf)) : null;
+      return useSid(new Uint8Array(buf), f.name);
+    }
+    const m = WC.parseMidi(buf);
+    if (!m.notes.length) throw new Error('The file has no notes.');
+    rawB64 = buf.byteLength < 400000 ? b64(new Uint8Array(buf)) : null;
+    useMidi(m, f.name);
+  } catch (e) { $('note').style.color = 'var(--red)'; $('note').textContent = 'Could not read the file: ' + e.message; }
+}
+$('file').addEventListener('change', e => loadFile(e.target.files[0]));
+const drop = $('drop');
+for (const t of ['dragenter', 'dragover']) drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); });
+for (const t of ['dragleave', 'drop']) drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); });
+drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+$('demo').addEventListener('click', () => { rawB64 = null; useMidi(demoMidi(), 'Example.mid'); });
+
+// ---------- sources
+function drawSrcs() {
+  $('srcs').innerHTML = srcs.map(s => {
+    const c = set[s.id];
+    const vb = [0, 1, 2, 3].map(v => `<button type="button" class="${v ? '' : 'off'}" data-id="${esc(s.id)}" data-v="${v}" aria-pressed="${c.voice === v}" aria-label="${v ? 'Voice ' + v : 'Off'}">${v || '–'}</button>`).join('');
+    const opts = INS_OPTS.map(k => `<option value="${k}"${c.ins === k ? ' selected' : ''}>${k === 'GM' ? 'Drums' : k === '.' ? '· Preset' : k + ' ' + WC.INS_NAMES[k]}</option>`).join('');
+    const oct = [-3, -2, -1, 0, 1, 2, 3].map(o => `<option value="${o}"${c.oct === o ? ' selected' : ''}>${o > 0 ? '+' + o : o} oct.</option>`).join('');
+    return `<div class="src"><div><div class="nm">${esc(s.name)}${s.drums ? '<span class="tag">Drums</span>' : ''}${s.poly > 0.3 ? '<span class="tag">Chords</span>' : ''}</div>
+      <div class="meta">Channel ${s.ch + 1} · ${s.count} notes · ${WC.noteName(s.lo)}–${WC.noteName(s.hi)}</div></div><div></div>
+      <div class="ctl"><div class="vb" role="group" aria-label="Voice for ${esc(s.name)}">${vb}</div>
+      <select data-id="${esc(s.id)}" data-k="ins" aria-label="Instrument">${opts}</select>
+      <select data-id="${esc(s.id)}" data-k="oct" aria-label="Octave"${c.ins === 'GM' ? ' disabled' : ''}>${oct}</select></div></div>`;
+  }).join('') || '<p class="muted">No notes found.</p>';
+}
+$('srcs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b || mode !== 'midi') return;
+  set[b.dataset.id].voice = +b.dataset.v; drawSrcs(); run();
+});
+$('srcs').addEventListener('change', e => {
+  const t = e.target; if (!t.dataset.id || mode !== 'midi') return;
+  const c = set[t.dataset.id];
+  if (t.dataset.k === 'oct') c.oct = +t.value; else c.ins = t.value;
+  drawSrcs(); run();
+});
+for (const id of ['rpb', 'prio', 'from', 'to', 'loop', 'chip', 'trim', 'offs', 'drumfirst', 'ins', 'loopauto']) $(id).addEventListener('input', run);
+$('name').addEventListener('input', () => { $('save').textContent = 'Save file (.txt)'; });
+
+// ---------- convert + show
+function opts() {
+  const rpb = +$('rpb').value || 4, p = $('prio').value;
+  return { rpb, offset: (grids[rpb] || {}).off || 0, settings: set, prio: { 1: p, 2: p, 3: p }, noteOffs: $('offs').checked,
+    trimStart: $('trim').checked, fromBar: Math.max(1, +$('from').value || 1), toBar: +$('to').value || 0, loop: +$('loop').value || 0,
+    chip: $('chip').value, writeIns: $('ins').checked, drumFirst: $('drumfirst').checked, title: $('name').value || fileName };
+}
+function run() {
+  if (mode === 'sid' ? !sidAn : !midi) return;
+  stop();
+  res = mode === 'sid' ? SIDCONV.convert(sidAn, sidOpts()) : WC.convert(midi, srcs, opts());
+  const st = $('status'), ok = res && !res.error && res.text;
+  if (!res.grid) { st.innerHTML = ''; $('msgs').innerHTML = `<li class="err">${esc(res.error)}</li>`; $('trk').innerHTML = ''; $('tabs').innerHTML = ''; toggle(false); return; }
+  const box = (v, l, bad) => `<div class="${bad ? 'bad' : ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
+  st.innerHTML = box(res.patterns + '/64', 'Patterns', res.patterns > 64) + box(res.order.length + '/64', 'Positions', res.order.length > 64)
+    + box(Math.ceil(res.bars), 'Bars in the sequence') + box(+res.bpm.toFixed(2), 'BPM on the MPC');
+  const fitBtn = res.error && (res.patterns > 64 || res.order.length > 64)
+    ? ' <button type="button" id="fit" class="go" style="margin-top:8px">Shorten to fit</button>' : '';
+  $('msgs').innerHTML = (res.error ? [`<li class="err">${esc(res.error)}${fitBtn}</li>`] : []).concat(res.warn.map(w => `<li>${esc(w)}</li>`)).join('');
+  if (view >= res.order.length) view = 0;
+  drawTabs(); drawGrid(); toggle(!res.error);
+}
+// find the longest cut ("To bar") that fits 64 patterns and 64 positions
+function fits(toBar) {
+  const r = mode === 'sid' ? SIDCONV.convert(sidAn, Object.assign(sidOpts(), { toBar })) : WC.convert(midi, srcs, Object.assign(opts(), { toBar }));
+  return r && !r.error && r.text;
+}
+$('msgs').addEventListener('click', e => {
+  if (e.target.id !== 'fit') return;
+  const rpb = +$('rpb').value || 4, from = Math.max(1, +$('from').value || 1);
+  let lo = from, hi = Math.ceil((res.order.length * 64) / (rpb * 4)) + from;
+  if (!fits(lo)) { $('note').style.color = 'var(--yellow)'; $('note').textContent = 'Even one bar does not fit. Try fewer rows per beat or another tune.'; return; }
+  while (lo < hi) { const m = Math.floor((lo + hi + 1) / 2); if (fits(m)) lo = m; else hi = m - 1; }
+  $('to').value = lo;
+  $('note').style.color = 'var(--green)';
+  $('note').textContent = `Shortened to bar ${lo}. You can still change "To bar".`;
+  run();
+});
+function toggle(on) { $('save').disabled = $('copy').disabled = !on; }
+function drawTabs() {
+  $('tabs').innerHTML = '<span class="lbl">Position</span>' + res.order.map((p, k) =>
+    `<button type="button" data-k="${k}" aria-pressed="${k === view}" title="Pattern ${hex(p)}">${hex(k)}:${hex(p)}</button>`).join('');
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; view = +b.dataset.k; drawTabs(); drawGrid(); });
+const hex = n => n.toString(16).toUpperCase().padStart(2, '0');
+function drawGrid() {
+  const rpb = +$('rpb').value, base = view * 64, rpbar = rpb * 4;
+  let h = '<table><thead><tr><td>Row</td><td>Voice 1</td><td>Voice 2</td><td>Voice 3</td></tr></thead><tbody>';
+  for (let r = 0; r < 64; r++) {
+    h += `<tr id="r${r}" class="${r % rpb ? '' : 'beat'}${r % rpbar || !r ? '' : ' bar'}"><td class="rn">${hex(r)}</td>`;
+    for (let v = 0; v < 3; v++) {
+      const c = res.grid[v][base + r];
+      h += '<td class="v">' + (!c ? '--- .' : c.note === '===' ? '<span class="o">===</span> .' : `<span class="n">${c.note}</span> <span class="i">${c.ins}</span>`) + '</td>';
+    }
+    h += '</tr>';
+  }
+  $('trk').innerHTML = h + '</tbody></table>';
+}
+
+// ---------- SID
+function useSid(u8, name) {
+  try { sidHdr = SIDEMU.parseHeader(u8); }
+  catch (e) { $('note').style.color = 'var(--red)'; $('note').textContent = e.message; return; }
+  mode = 'sid'; document.body.classList.add('sid');
+  sidRaw = u8; fileName = name; sidSub = sidHdr.start; spdOver = 0; voiceOn = [1, 1, 1]; view = 0;
+  const model = (sidHdr.flags >> 4) & 3;
+  $('chip').value = model === 2 ? '8580' : '6581';
+  $('name').value = cleanName(sidHdr.name || name.replace(/\.sid$/i, ''));
+  $('fname').textContent = name + ' · ' + (sidHdr.rsid ? 'RSID' : 'PSID') + ' · ' + sidHdr.songs + (sidHdr.songs > 1 ? ' tunes' : ' tune');
+  $('rpb').innerHTML = [2, 3, 4, 6, 8].map(r => `<option value="${r}">${r}</option>`).join('');
+  $('rpb').value = 4;
+  playSid();
+}
+function playSid() {
+  sidAn = null; res = null;
+  $('srcs').innerHTML = '<p id="busy">Playing the SID and reading the sound chip …</p>';
+  $('status').innerHTML = ''; $('msgs').innerHTML = ''; $('tabs').innerHTML = ''; $('trk').innerHTML = ''; toggle(false);
+  setTimeout(() => {
+    try {
+      const info = SIDEMU.run(sidRaw, { subtune: sidSub, seconds: sidSecs });
+      sidAn = SIDCONV.analyse(info);
+      sidKinds = {};
+      for (const g of sidAn.ins.kept) sidKinds[g.id] = kindOfTable(g.tab.steps);
+    } catch (e) {
+      $('srcs').innerHTML = '<p class="muted"></p>'; $('srcs').firstChild.textContent = 'This SID could not be played: ' + e.message;
+      return;
+    }
+    drawSid(); run();
+  }, 40);
+}
+function kindOfTable(st) {
+  const tonal = st.find(x => x.w && x.w !== 4);
+  if (!tonal) return st.length > 2 ? 'snare' : 'hat';
+  if (st[0].w === 4 && st.some(x => x.w === 1 || x.w === 3) && st.length > 2 && st[st.length - 1].o < st[1].o) return 'kick';
+  return { 1: 'triangle', 2: 'sawtooth', 5: 'sawtooth' }[tonal.w] || 'square';
+}
+function drawSid() {
+  const inf = sidAn.info, sp = sidAn.sp;
+  const subs = Array.from({ length: inf.songs }, (_, i) => `<option value="${i + 1}"${i + 1 === sidSub ? ' selected' : ''}>${i + 1}${i + 1 === sidHdr.start ? ' (Start)' : ''}</option>`).join('');
+  const ins = sidAn.ins.kept.map(g => {
+    const r = g.rep, t = g.tab, h = v => v.toString(16).toUpperCase();
+    const tb = t.steps.slice(0, 8).map(x => (x.w ? SIDCONV.WAVES[x.w] : '...') + (x.o >= 0 ? '+' : '') + x.o).join(' ') + (t.steps.length > 8 ? ' …' : '');
+    return `<div><span class="i">${g.id}</span> <span class="c">${String(g.notes.length).padStart(4)}×  ADSR ${h(r.ad >> 4)}${h(r.ad & 15)}${h(r.sr >> 4)}${h(r.sr & 15)}${r.filter ? '  ' + ['', 'LP', 'BP', 'HP'][r.filter] : ''}${r.ring ? ' RING' : ''}${r.sync ? ' SYNC' : ''}</span>  ${esc(tb)}${t.loop >= 0 ? ' ↺' : ''}</div>`;
+  }).join('');
+  const counts = sidAn.vn.map(v => v.length);
+  $('srcs').innerHTML = `<div class="sidinfo"><b></b><span class="muted"></span></div>
+    <div class="sidrow">
+      <label>Tune<select id="sub">${subs}</select></label>
+      <label>Seconds to read<input id="secs" type="number" min="10" max="600" step="10" value="${sidSecs}" inputmode="numeric"></label>
+      <label>Frames per row<input id="spd" type="number" min="1" max="32" step="0.01" value="${spdOver || sp.s}" inputmode="decimal"></label>
+    </div>
+    <div class="muted">Voices to use (notes in the tune: ${counts.join(' · ')})</div>
+    <div class="vt" role="group" aria-label="Voices">${[0, 1, 2].map(v => `<button type="button" data-voice="${v}" aria-pressed="${!!voiceOn[v]}">Voice ${v + 1}</button>`).join('')}</div>
+    <div class="muted" style="margin-bottom:6px">Measured instruments (number, how often, envelope, table)</div>
+    <div class="inslist">${ins || '<span class="c">none</span>'}</div>
+    <p class="muted" style="margin:10px 0 0">Detected: ${sp.s} frames per row at ${(1 / sidAn.dt).toFixed(2)} player calls per second${sidAn.multi ? ' (multispeed)' : ''}. The BPM shown is for the chosen rows per beat.</p>`;
+  const info = $('srcs').querySelector('.sidinfo');
+  info.firstElementChild.textContent = inf.name || fileName;
+  info.lastElementChild.textContent = [inf.author, inf.released].filter(Boolean).join(' · ') + ' · ' + (inf.rsid ? 'RSID' : 'PSID') + (inf.ntsc ? ' · NTSC' : ' · PAL');
+}
+$('srcs').addEventListener('change', e => {
+  if (mode !== 'sid') return;
+  const t = e.target;
+  if (t.id === 'sub') { sidSub = +t.value; spdOver = 0; view = 0; playSid(); }
+  else if (t.id === 'secs') { sidSecs = Math.min(600, Math.max(10, +t.value || 180)); playSid(); }
+  else if (t.id === 'spd') { const v = +t.value; spdOver = v > 0 && Math.abs(v - sidAn.sp.s) > 1e-6 ? v : 0; run(); }
+});
+$('srcs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-voice]'); if (!b || mode !== 'sid') return;
+  const v = +b.dataset.voice; voiceOn[v] = voiceOn[v] ? 0 : 1; b.setAttribute('aria-pressed', !!voiceOn[v]); run();
+});
+function sidOpts() {
+  return { rpb: +$('rpb').value || 4, speed: spdOver, offset: sidAn.sp.off, loopDetect: $('loopauto').checked, loop: +$('loop').value || 0,
+    fromBar: Math.max(1, +$('from').value || 1), toBar: +$('to').value || 0, trimStart: $('trim').checked, noteOffs: $('offs').checked,
+    chip: $('chip').value, title: $('name').value || fileName, voiceOn };
+}
+
+// ---------- save / copy
+const fileOut = () => cleanName($('name').value || 'midi song') + '.txt';
+let dl = null;
+(async () => { try { dl = await window.claude?.use?.('downloads'); } catch { dl = null; } })();
+$('save').addEventListener('click', async () => {
+  if (!res || res.error) return;
+  const note = $('note');
+  if (!dl && !window.claude) {
+    // opened as a plain file (e.g. from the plugin zip): an ordinary browser download
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([res.text], { type: 'text/plain;charset=utf-8' }));
+    a.download = fileOut(); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut() + ' (in your Downloads folder)';
+    return;
+  }
+  if (!dl) { note.style.color = 'var(--yellow)'; note.textContent = 'Saving does not work in this view. Use "Copy text" and save the text as ' + fileOut() + '.'; return; }
+  try { await dl.save({ filename: fileOut(), data: res.text }); note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut(); }
+  catch (e) {
+    note.style.color = 'var(--yellow)';
+    note.textContent = e && e.code === 'declined' ? 'Saving was cancelled.' : e && e.code === 'host_unavailable'
+      ? 'This app cannot save files. Open the page in a browser or use "Copy text".' : 'Saving did not work. Use "Copy text".';
+  }
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(res.text); $('note').style.color = 'var(--green)'; $('note').textContent = 'Copied. Save it as ' + fileOut() + ' (plain text, UTF-8).'; }
+  catch { $('note').style.color = 'var(--yellow)'; $('note').textContent = 'Copying did not work.'; }
+});
+
+// ---------- rough audio sketch: rendered offline to a WAV and played by an <audio> element,
+// which phones let through (also with the ring/silent switch on) where live Web Audio stays mute
+let audio = null, timer = null, playing = false, wavUrl = null, silentUrl = null, playToken = 0;
+const WAVE = { '1': 'kick', '2': 'snare', '3': 'hat', '4': 'ohat', 'C': 'tom', 'D': 'crash', '6': 'sawtooth', 'A': 'sawtooth', 'E': 'sawtooth', '9': 'triangle', 'B': 'triangle', '.': 'square' };
+const NOTE = { 'C-': 0, 'C#': 1, 'D-': 2, 'D#': 3, 'E-': 4, 'F-': 5, 'F#': 6, 'G-': 7, 'G#': 8, 'A-': 9, 'A#': 10, 'B-': 11 };
+const midiOf = n => NOTE[n.slice(0, 2)] + 12 * (+n[2] + 1);
+const hz = m => 440 * 2 ** ((m - 69) / 12);
+function wavBlob(ch, sr) {
+  const n = ch.length, buf = new ArrayBuffer(44 + n * 2), d = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) d.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function stop() {
+  playToken++;
+  playing = false;
+  if (audio) { try { audio.pause(); } catch {} }
+  clearInterval(timer); timer = null;
+  $('play').textContent = '▶ Listen';
+  document.querySelectorAll('.tracker tr.now').forEach(t => t.classList.remove('now'));
+}
+// a tiny chip-style synth written sample by sample: fast enough for a phone
+function render(startPos, total, rowT) {
+  const sr = 22050, lead = 0.05, n = Math.ceil((lead + total * rowT + 0.6) * sr);
+  const out = new Float32Array(n);
+  let seed = 22222;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
+  for (let v = 0; v < 3; v++) {
+    // collect this voice's events: [sample, kind, freq] or note-off
+    const ev = [];
+    for (let i = 0; i < total; i++) {
+      const R = (startPos + Math.floor(i / 64)) * 64 + (i % 64), c = res.grid[v][R];
+      if (!c) continue;
+      const at = Math.round((lead + i * rowT) * sr);
+      if (c.note === '===') { ev.push({ at, off: true }); continue; }
+      const kind = (mode === 'sid' ? sidKinds[c.ins] : WAVE[c.ins]) || 'square';
+      ev.push({ at, kind, f: hz(midiOf(c.note)) });
+    }
+    let e = 0, phase = 0, env = 0, gate = false, kind = '', f = 0, age = 0, noise = 0;
+    for (let k = 0; k < ev.length; k++) {
+      const x = ev[k], end = k + 1 < ev.length ? ev[k + 1].at : n;
+      if (x.off) gate = false; else { gate = true; kind = x.kind; f = x.f; age = 0; }
+      for (let i = x.at; i < end && i < n; i++, age++) {
+        const t = age / sr;
+        let y = 0, amp;
+        if (kind === 'kick' || kind === 'tom') {
+          const ff = (kind === 'kick' ? 150 : f * 1.5) * Math.max(0.33, 1 - t * 4.5);
+          phase += ff / sr; y = 1 - 4 * Math.abs((phase % 1) - 0.5);
+          amp = Math.exp(-t * 14);
+        } else if (kind === 'snare' || kind === 'hat' || kind === 'ohat' || kind === 'crash') {
+          if ((i & 1) === 0) noise = rnd();
+          y = noise;
+          amp = Math.exp(-t * { snare: 22, hat: 70, ohat: 10, crash: 4 }[kind]) * (kind === 'snare' ? 0.8 : 0.45);
+        } else {
+          phase += f / sr;
+          const p = phase % 1;
+          y = kind === 'sawtooth' ? 2 * p - 1 : kind === 'triangle' ? 1 - 4 * Math.abs(p - 0.5) : (p < 0.5 ? 0.6 : -0.6);
+          const target = gate ? (t < 0.004 ? t / 0.004 : 0.7 + 0.3 * Math.exp(-(t - 0.004) * 12)) : 0;
+          env += (target - env) * (gate ? 0.5 : 0.004);
+          amp = env * (kind === 'triangle' ? 0.9 : 0.5);
+        }
+        out[i] += y * amp * 0.3;
+      }
+    }
+  }
+  return Promise.resolve({ blob: wavBlob(out, sr), lead });
+}
+$('play').addEventListener('click', () => {
+  if (playing) { stop(); return; }
+  if (!res || !res.grid) return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  if (!audio) { audio = document.createElement('audio'); audio.setAttribute('playsinline', ''); audio.preload = 'auto'; document.body.appendChild(audio); }
+  // unlock the element inside the tap, the real sound follows once it is rendered
+  if (!silentUrl) silentUrl = URL.createObjectURL(wavBlob(new Float32Array(2205), 22050));
+  audio.src = silentUrl;
+  const unlock = audio.play(); if (unlock && unlock.catch) unlock.catch(() => {});
+  playing = true;
+  const token = ++playToken;
+  $('play').textContent = '… Preparing sound';
+  const rpb = +$('rpb').value, rowT = 60 / (mode === 'sid' ? res.bpm : bpm()) / rpb;
+  const startPos = view, seq = res.order.slice(startPos);
+  const total = Math.min(seq.length * 64, Math.ceil(90 / rowT));
+  setTimeout(() => {
+    render(startPos, total, rowT).then(({ blob, lead }) => {
+      if (token !== playToken) return;
+      if (wavUrl) URL.revokeObjectURL(wavUrl);
+      wavUrl = URL.createObjectURL(blob);
+      audio.src = wavUrl;
+      return audio.play().then(() => {
+        if (token !== playToken) return;
+        $('play').textContent = '■ Stop';
+        $('note').textContent = '';
+        audio.onended = () => { if (token === playToken) stop(); };
+        timer = setInterval(() => {
+          if (token !== playToken) return;
+          const i = Math.floor((audio.currentTime - lead) / rowT);
+          if (i < 0 || i >= total) return;
+          const k = startPos + Math.floor(i / 64);
+          if (k !== +document.querySelector('#tabs button[aria-pressed=true]')?.dataset.k) {
+            const keep = view; view = k; drawTabs(); drawGrid(); view = keep;
+            document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.k === k));
+          }
+          document.querySelectorAll('.tracker tr.now').forEach(t => t.classList.remove('now'));
+          const row = $('r' + (i % 64)); if (row) { row.classList.add('now'); const box = $('trk'); box.scrollTop = Math.max(0, row.offsetTop - box.clientHeight / 2); }
+        }, 50);
+      });
+    }).catch(e => {
+      if (token !== playToken) return;
+      stop();
+      $('note').style.color = 'var(--yellow)';
+      $('note').textContent = e && e.name === 'NotAllowedError'
+        ? 'The device blocked playback. Press "Listen" again.'
+        : 'Playback did not work: ' + (e && e.message || e);
+    });
+  }, 20);
+});
+
+// ---------- keep state across a new version of the page
+const hot = window.claude?.hot;
+const ids = ['rpb', 'prio', 'from', 'to', 'loop', 'chip', 'trim', 'offs', 'drumfirst', 'ins', 'loopauto', 'name'];
+hot?.snapshot?.(() => ({ mode, sub: sidSub, secs: sidSecs, spd: spdOver, voiceOn, raw: rawB64, file: fileName, set, f: Object.fromEntries(ids.map(i => [i, $(i).type === 'checkbox' ? $(i).checked : $(i).value])) }));
+function start(d) {
+  try {
+    if (d && d.raw && d.mode === 'sid') {
+      const u = Uint8Array.from(atob(d.raw), c => c.charCodeAt(0)); rawB64 = d.raw;
+      useSid(u, d.file || 'song.sid');
+      sidSub = d.sub || sidSub; sidSecs = d.secs || sidSecs; spdOver = d.spd || 0; voiceOn = d.voiceOn || voiceOn;
+      if (d.f) for (const i of ids) if (i in d.f) { if ($(i).type === 'checkbox') $(i).checked = d.f[i]; else $(i).value = d.f[i]; }
+      playSid(); return;
+    }
+    if (d && d.raw) { const u = Uint8Array.from(atob(d.raw), c => c.charCodeAt(0)); rawB64 = d.raw; useMidi(WC.parseMidi(u.buffer), d.file || 'song.mid'); }
+    else if (d && d.file && !d.demo) return useMidi(demoMidi(), 'Example.mid');
+    else useMidi(demoMidi(), 'Example.mid');
+    if (d && d.set) { for (const k in d.set) if (set[k]) set[k] = d.set[k]; drawSrcs(); }
+    if (d && d.f) { for (const i of ids) if (i in d.f) { if ($(i).type === 'checkbox') $(i).checked = d.f[i]; else $(i).value = d.f[i]; } }
+    run();
+  } catch { useMidi(demoMidi(), 'Example.mid'); }
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>

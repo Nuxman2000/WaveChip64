@@ -1,0 +1,18 @@
+{
+  "name": "WaveChip64",
+  "manufacturer": "Nuxman",
+  "version": "2.6.1",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "NhHe",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/wavechip64-arm32.so",
+  "file64": "VST/wavechip64-arm64.so",
+  "description": "WaveChip64: an 8-bit sound-chip style synth with combined waveforms, ring mod, hard sync, chip envelope and filter (6581/8580 character), chord arpeggiator, 3-voice or 8-voice poly.",
+  "author": "Nuxman",
+  "url": "",
+  "license": "MIT",
+  "supportsMPE": true
+}
