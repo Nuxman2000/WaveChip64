@@ -45,6 +45,7 @@ ARP_TAB = "ARP+VIB"
 ENV_TAB = "ENV+FLT"
 TRACKER_TAB = "TRACKER"
 TRACKER_KNOBS = {"Note", "Cell Wave", "Effect", "Fx Value"}
+MIXER_KNOBS = ["Vol Voice 1", "Vol Voice 2", "Vol Voice 3", "Vol Digi"]     # 2.8, top to bottom
 INSTR_TAB = "INSTR"
 # (level parameter name, peak parameter name): left, right
 METERS = [("Meter L", "Peak L"), ("Meter R", "Peak R")]
@@ -158,6 +159,9 @@ def main():
     # tap areas and toolbar of tracker_page.py.
     import tracker_page
     trk_entries = tab_entries(TRACKER_TAB)
+    mix_knobs = [e for e in trk_entries if isinstance(e, Obj) and get(get(e, "componentData"), "name") in MIXER_KNOBS]   # 2.8
+    if len(mix_knobs) != 4:
+        sys.exit("TRACKER: expected the 4 mixer knobs, found %d" % len(mix_knobs))
     trk_entries[:] = [e for e in trk_entries if not isinstance(e, Obj)
                       or get(get(e, "componentData"), "name") in TRACKER_KNOBS]
     if len(trk_entries) != len(TRACKER_KNOBS):
@@ -176,8 +180,9 @@ def main():
     bounds = get(trk_tab, "qlinkBoundsData")
     if len(bounds) != 4:
         sys.exit("TRACKER: expected 4 Q-Link areas, found %d" % len(bounds))
-    put(trk_tab, "qlinkBoundsData", [tracker_page.TOOLBAR_RECT, tracker_page.TABLE_RECT,
-                                     tracker_page.FILE_RECT, tracker_page.COL4_RECT])
+    # 2.9: the editing knobs are column 1 (the MPC starts the page there), then toolbar, mixer, file
+    put(trk_tab, "qlinkBoundsData", [tracker_page.COL4_RECT, tracker_page.TOOLBAR_RECT,
+                                     tracker_page.TABLE_RECT, tracker_page.FILE_RECT])
 
     # ARP+VIB (1.5): rhythm pattern (follows Rhythm) with the running step on top
     arp = tab_entries(ARP_TAB)
@@ -309,7 +314,8 @@ def main():
     # TRACKER (2.2.1): cells and pink digits. The area itself handles the touch (a Toggle Switch
     # on the cell's own parameter, named directly in the action) and has no touch-consuming child,
     # so it takes the hardware focus; its Data handle is "Cell Instr", which the data wheel turns.
-    for name, image, param, x, y, w, h in tracker_page.FOCUS_TAPS:
+    for name, image, param, x, y, w, h, wheel, bank in [f + (tracker_page.FOCUS_PARAM, "Note") for f in tracker_page.FOCUS_TAPS] \
+            + tracker_page.HEAD_TAPS:                    # 2.8: the column heads
         f_def = copy.deepcopy(knob_def)
         act = copy.deepcopy(q_action)
         put(act, "handler", "Toggle Switch")
@@ -318,7 +324,7 @@ def main():
         # Fx Value), so the tapped cell can be edited with the knobs at once. Several actions on one
         # event run in order (tools/gen_ui.py does the same for its menus).
         qcol = copy.deepcopy(q_action)
-        put(qcol, "handleName", "Parameter %d" % index["Note"])
+        put(qcol, "handleName", "Parameter %d" % index[bank])
         put(f_def, "actions", [act, qcol])
         put(f_def, "componentsData", [child("area", "Image", Obj([("version", 2), ("imageType", "FilmStrip"),
                                                                  ("colour", "0"), ("image", image),
@@ -331,16 +337,33 @@ def main():
             ("componentData", Obj([("version", 1), ("name", name), ("type", key),
                                    ("data", Obj([("version", 1), ("handleName", "Data")]))])),
             ("handle remapping", Obj([("version", 1), ("map", [Obj([("key", "Data"),
-                                                                    ("value", "Parameter %d" % index[tracker_page.FOCUS_PARAM])])])])),
+                                                                    ("value", "Parameter %d" % index[wheel])])])])),
             ("bounds", Obj([("version", 1), ("acceptsHWFocus", "Yes"), ("showWhenDataModelInvalid", "Show"),
                             ("whenVisible", "Always"), ("boundsType", "Absolute"),
                             ("bounds", "%d %d %d %d" % (x, y, w, h))]))]))
 
+    # TRACKER (2.8): the mixer over the editing knobs: tray and title, then its four knobs
+    import help_page
+    shown = help_page.shown_while(index, "Mixer", 1, 2)
+    pics = json.loads(json.dumps(tracker_page.mixer_pictures(index)), object_pairs_hook=Obj)
+    for e in mix_knobs:
+        _x, _y, w, h = (int(v) for v in get(get(e, "bounds"), "bounds").split())
+        row = MIXER_KNOBS.index(get(get(e, "componentData"), "name"))
+        put(get(e, "bounds"), "bounds", "%d %d %d %d" % (tracker_page.KNOB_X, tracker_page.KNOB_Y[row], w, h))
+    for e in pics + mix_knobs:
+        b = get(e, "bounds")
+        put(b, "version", 2)
+        b.append(("additionalInvalidatingHandles", [shown]))
+        trk_entries.append(e)
+
     # TRACKER (2.4.3): HELP mode (help_page.py): tap areas, the panel and the "?" picture on top of
     # everything, shown only while "Help" is on; then the "?" touch itself (a Toggle Switch)
     import help_page, instr_help
+    help_at = len(trk_entries)   # 2.9: DEL goes in here, under the help areas
     trk_entries.extend(json.loads(json.dumps(help_page.entries(index)), object_pairs_hook=Obj))
-    trk_entries.extend(json.loads(json.dumps(help_page.ask_entries(index)), object_pairs_hook=Obj))
+    trk_entries.extend(json.loads(json.dumps(help_page.load_ask_entries(index)), object_pairs_hook=Obj))
+    trk_entries.extend(json.loads(json.dumps(help_page.file_del_entries(index)), object_pairs_hook=Obj))
+    trk_entries.extend(json.loads(json.dumps(help_page.clear_ask_entries(index)), object_pairs_hook=Obj))   # 2.9
     # radio groups (Button entries with a buttonId) need named steps on their parameter
     # ("replacementStrings", docs/ui-reference.md 3.3): the help areas on "Help Topic", and the page
     # buttons of the table on "Trk Page"
@@ -350,13 +373,15 @@ def main():
     except KeyError:
         repl = []
         page_data.append(("replacementStrings", repl))
-    for pname, strings in (("Help", ["Off", "On"]),
+    for pname, strings in (("Help", ["Off", "On"]), ("Mixer", ["Off", "On"]),
                            ("Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, help_page.NUM_TOPICS)]),
                            ("Ins Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, instr_help.NUM_TOPICS)]),
                            ("Lib Bank", ["Preset", "User"]),
                            ("Del Ask", ["Off", "Ask", "Yes"]),
+                           ("File Del Ask", ["Off", "Ask", "Yes"]), ("File Own", ["No", "Yes"]),   # 2.9
+                           ("Undo Avail", ["No", "Yes"]), ("Clear Ask", ["Off", "Ask", "Pattern", "Song"]),
                            ("Trk Page", ["00", "10", "20", "30"]),
-                           ("Load Ask", ["Off", "Ask", "Yes"])):
+                           ("Load Ask", ["Off", "Ask", "Yes", "Ask Pattern", "Insert"])):
         key = "Parameter %d" % index[pname]
         repl[:] = [r for r in repl if get(r, "key") != key]
         repl.append(Obj([("key", key), ("value", strings)]))
@@ -386,6 +411,20 @@ def main():
             ("bounds", Obj(bounds))]))
 
     add_toggle("Help Toggle", *help_page.HELP_TOGGLE[1:])
+    # 2.9: DEL beside SAVE: grey always, the red button on top only for the player's own files ("File Own")
+    del_entries = []
+    dx, dw = tracker_page.FILE_ACT_X[3], tracker_page.FILE_ACT_W
+    del_entries.append(json.loads(json.dumps(tracker_page._strip("File Del Grey", "trk_filedel_grey.png", 1, index["File Own"],
+                                                                 dx, tracker_page.TOOL_Y, dw, tracker_page.TOOL_H)), object_pairs_hook=Obj))
+    add_toggle("File Del", "trk_filedel.png", "Tap File Del", dx, tracker_page.TOOL_Y, dw, tracker_page.TOOL_H,
+               shown_while="File Own", into=del_entries)
+    # 2.9: UNDO beside CLR the same way: grey always, the white button on top while there is something to undo
+    ux = tracker_page.ACT_X[3]
+    del_entries.append(json.loads(json.dumps(tracker_page._strip("Undo Grey", "trk_undo_grey.png", 1, index["Undo Avail"],
+                                                                 ux, tracker_page.TOOL_Y, tracker_page.SEG_W, tracker_page.TOOL_H)), object_pairs_hook=Obj))
+    add_toggle("Undo", "trk_undo.png", "Tap Undo", ux, tracker_page.TOOL_Y, tracker_page.SEG_W, tracker_page.TOOL_H,
+               shown_while="Undo Avail", into=del_entries)
+    trk_entries[help_at:help_at] = del_entries
 
     # INSTR (2.2): same build as TRACKER: only the four table knobs keep their generated picture
     # (moved to the tracker's knob rows); the value boxes, pictures and table of instr_page.py; touch
@@ -504,8 +543,8 @@ def main():
             defs_by[new_key] = d
         put(cdata, "type", new_key)
         no_wheel += 1
-    if no_wheel != 8:
-        sys.exit("expected 8 knobs without the edit window on TRACKER and INSTR, found %d" % no_wheel)
+    if no_wheel != 12:                                   # 2.8: with the 4 of the mixer
+        sys.exit("expected 12 knobs without the edit window on TRACKER and INSTR, found %d" % no_wheel)
 
     # 1.3.5: the control names are graffiti painted into the backgrounds
     # (make_pixel_art.draw_captions), so the definitions lose their "Name" label.

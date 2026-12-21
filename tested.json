@@ -2,7 +2,7 @@
   {
     "id": "wavechip64",
     "version": "2.6.1",
-    "device": "MPC Live III",
+    "device": "MPC Live III (Gen2)",
     "firmware": "3.11.0",
     "date": "2026-12-19"
   },
@@ -12,5 +12,19 @@
     "device": "MPC One+",
     "firmware": "3.11.0",
     "date": "2026-12-19"
+  },
+  {
+    "id": "wavechip64",
+    "version": "2.9.0",
+    "device": "MPC Live III (Gen2)",
+    "firmware": "3.11.0",
+    "date": "2026-12-21"
+  },
+  {
+    "id": "wavechip64",
+    "version": "2.9.0",
+    "device": "MPC One+",
+    "firmware": "3.11.0",
+    "date": "2026-12-21"
   }
 ]

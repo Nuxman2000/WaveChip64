@@ -1,10 +1,10 @@
 # WaveChip64 by Nuxman
 
-An 8-bit sound-chip synth for Akai MPC standalone, with chip drums and a built-in three-voice tracker.
+An 8-bit sound-chip synth for Akai MPC standalone, with chip drums and a built-in tracker: three voices and a column for 4-bit samples.
 
 WaveChip64 is an **instrument** plugin. It is written from scratch in the style of a famous 1980s home-computer sound chip. It is not an emulator and uses no emulator code.
 
-![MASTER page](images/master.png)
+![TRACKER page while a song plays](images/tracker.png)
 
 **[Download the latest version](../../releases/latest)**: take the file that ends in `-mpc.zip`.
 
@@ -12,11 +12,13 @@ The illustrated manual is [WaveChip64 Manual.pdf](WaveChip64%20Manual.pdf): ever
 
 Deutsche Anleitung: [WaveChip64 Anleitung.pdf](WaveChip64%20Anleitung.pdf) und [README.de.md](README.de.md)
 
-| TRACKER | DRUMS |
+| MASTER | TRACKER with the mixer |
 |---|---|
-| ![TRACKER page](images/tracker.png) | ![DRUMS page](images/drums.png) |
-| **OSC** | **INSTR** |
-| ![OSC page](images/osc.png) | ![INSTR page](images/instr.png) |
+| ![MASTER page](images/master.png) | ![TRACKER page with the mixer](images/mixer.png) |
+| **DRUMS** | **INSTR** |
+| ![DRUMS page](images/drums.png) | ![INSTR page](images/instr.png) |
+| **OSC** | |
+| ![OSC page](images/osc.png) | |
 
 ## What you need
 
@@ -36,7 +38,7 @@ To update, delete the old folder and copy the new one. Keep your own tracker fil
 
 1. **As a synthesizer:** play it on the pads like any other instrument. Start with *Init Pulse* and turn *Pulse Width* and *PWM Depth*, or browse the 77 presets. With *Arp Chord* a single pad plays a whole chord.
 2. **As a drum machine:** load *Chip Drum Kit*. Every pad is a chip drum, and the DRUMS page shows which one. Turn *Kit Type* while your beat runs.
-3. **With the tracker, the classic C64 way:** notes stand in a table that runs from top to bottom, one column per voice. A finished tune shows at once how it works: open the TRACKER page, pick **chip song instruments** under PATTERN FILE and tap **LOAD**. Make the MPC sequence 4 bars long, switch **TRACKER** to the green **ON** and press PLAY. You hear a melody, chords, bass, kick and snare from just three voices. Then tap a note, turn *Note* and listen to what changes.
+3. **With the tracker, the classic C64 way:** notes stand in a table that runs from top to bottom, one column per voice. A finished tune shows at once how it works: open the TRACKER page, pick **chip song instruments** under PATTERN FILE and tap **LOAD**. Make the MPC sequence 4 bars long and press PLAY (**TRACKER** at the bottom left must be on the green **ON**, as it is in a new project). You hear a melody, chords, bass, kick and snare from just three voices. Then tap a note, turn *Note* and listen to what changes.
 
 On the TRACKER and INSTR pages, **?** switches on help: tap any button or column to see what it does.
 
@@ -110,7 +112,7 @@ A pad bank has 16 pads and an octave 12 notes, so on the pads the kits run acros
 
 ## The tracker
 
-A pattern has **64 rows and 3 voices**. The tracker follows the MPC's tempo and song position. While it runs, notes you play live use voices 4 to 8.
+A pattern has **64 rows, 3 voices and a DIGI column** for samples (see below). The tracker follows the MPC's tempo and song position. While it runs, notes you play live use voices 4 to 8.
 
 Each cell holds:
 
@@ -124,11 +126,29 @@ Each cell holds:
 
 Slides and arpeggio work on notes without an instrument.
 
-**Hearing it:** set **TRACKER** at the bottom left to **ON** (green) and press PLAY on the MPC. While it shows a red **OFF**, the tracker stays silent.
+**Hearing it:** press PLAY on the MPC. **TRACKER** at the bottom left must be **ON** (green); since 2.8.1 it is on from the start, and loading a preset does not change it. While it shows a red **OFF**, the tracker stays silent. An empty tracker does nothing, so the arpeggiator and the rhythm gate work as usual.
 
-**Entering notes:** tap a cell and turn the four knobs on the right, or switch **REC** on and play. *STEP* sets how far the cursor moves after each note. `===` writes a note off, `CLR` clears the cell.
+**Entering notes:** tap a cell and turn the four knobs on the right, or switch **REC** on and play. With the MPC stopped, REC enters step by step: *STEP* sets how far the cursor moves after each note; with the MPC playing, REC records live: every note goes into the row playing at that moment (the nearest row), in the cursor's column, and the page follows the playing row. Holding a note past the next row writes `===` where you let go; short taps (drums) stay single cells. *STEP* it only matters while you enter notes, not for playback. When the page opens, the Q-Links work the four knobs on the right; tap the toolbar to turn R/B or STEP with them. Since 2.9 the toolbar has three fields: playing (TRACKER, R/B), entering notes (dark: REC to STEP) and files. `===` writes a note off, `CLR` clears the cell, `UNDO` takes back the last changes in the table one by one (up to 64; grey = nothing left). The MPC's own undo only knows knob moves, not the table. REC is one button: tap it on (red) and off. With an instrument chosen in the toolbar (or on the INSTR page), pads and keys play that instrument at their pitch, with or without REC; `--` plays the preset. Tap `CLR` twice quickly to clear more: *CLEAR THE GRID?* offers PATTERN (the pattern shown), SONG (all patterns and the order list) or NO; UNDO brings it back.
 
 **Rows per beat (R/B):** at 4, every row is a 1/16 note and a pattern lasts 4 bars.
+
+### Mixer: a volume for every column
+
+Tap a column head (**VOICE 1**, **VOICE 2**, **VOICE 3** or **DIGI**): the four knobs on the right become a mixer with one volume per column, also on the four Q-Links. It works while the song plays. At *Off* the column is silent. Tap a cell to get the edit knobs back. The head always shows the volume. Since 2.9 the heads are big buttons with a frame in the column's colour and a bar for the volume; while the mixer is open their frames are white.
+
+The volumes are on top of effect 5 of single notes, do not touch the notes you play live, and are saved in the MPC project and in song files (`mix 100 80 100 60`). Loading a sound preset leaves them alone.
+
+### Digis: samples like on the old chip
+
+Musicians of the 1980s made the sound chip play short 4-bit samples by changing its volume thousands of times a second: guitars, drums, speech. The fourth column, **DIGI**, does that. It plays one sound at a time, a new one cuts the old one.
+
+1. Tap a cell in the DIGI column. The box at INSTRUMENT turns orange and shows the number and name of the sound.
+2. Pick the sound with the arrows next to it, set the pitch with the *Note* knob. With **REC** on, the pads write digis while the cursor is in this column.
+3. `===` stops a sound, `CLR` clears the cell. Effects 1, 2 and 5 (slide up, slide down, volume) work here too, *Cell Wave* has no function.
+
+Eight sounds are built in: `1` Guitar, `2` Orch Hit, `3` Kick, `4` Snare, `5` to `7` Toms, `8` Wow. The guitar is in tune at `A-2`, the others play at their natural pitch at `C-4`. The pattern **chip song digi** shows them in a tune.
+
+**Your own sounds:** put WAV files into the folder `WaveChip64 Digis` at the top level of a USB stick, SD card or the drive the plugin is on (the plugin creates it on its own drive). They are turned into 4-bit sounds, up to 5 seconds each, and get the numbers `9` and `A` to `Z`. The sounds are saved with your MPC project and inside song files, so a song stays complete without the WAV files. Please use only sounds you have the rights to.
 
 ### Songs
 
@@ -140,10 +160,22 @@ The tracker has 64 patterns (01 to 40, hexadecimal) and an order list with up to
 | `48 BARS` | how long your MPC sequence has to be |
 | `SONG -` or `POS 00` | song mode off, or the position you are editing |
 | `=> 01` or `=> END` | the pattern at this position |
+| `93.75 BPM` | the tempo the song was made for (see below) |
 
 To build a song, step to `POS 00`, choose its pattern with `=>`, step to `POS 01`, and so on without gaps. `SONG -` loops the current pattern.
 
 **If the song never gets past the first patterns, your MPC sequence is too short.** Set it to at least the number of bars shown. A plugin cannot change the sequence length for you.
+
+**The frames tell you whether the MPC is set right.** Red frames blink softly.
+
+| Frame | `BARS` | `BPM` |
+|---|---|---|
+| green | the sequence fits the song | the tempo matches (within 0.05) |
+| yellow | nothing is missing, but the length differs, so the song starts again in the middle of a round | close (within 2 BPM, for example 94 for 93.75) |
+| red | too short, later parts never play | far off |
+| violet | not known yet: let the sequence play through once | `---`: the file names no tempo |
+
+Set the tempo on the MPC, a plugin cannot change it. Song files converted with an older version show their tempo too.
 
 ### Pattern and song files
 
@@ -156,12 +188,13 @@ Files are plain text. Put your own in a folder named `WaveChip64 Patterns` at th
 | `(STICK: 0 of 5 .txt)` | the folder is there, but none of its 5 files ends in `.txt` |
 | `(no USB stick or card)` | the plugin sees no drive |
 
-- **LOAD** asks first if there is already something in the tracker. A song file replaces the whole song. A pattern file goes into the pattern you are editing.
-- **SAVE** writes a new file and never overwrites one. The frame around the file name shows the result: yellow is busy, green loaded, cyan saved, red an error.
+- **LOAD** asks first if there is already something in the tracker. A song file replaces the whole song. For a pattern file on top of a song you choose (since 2.8.2): **NEW** clears the tracker and loads only this pattern, **INSERT** puts it into the pattern shown and keeps the song, **NO** cancels.
+- **SAVE** writes a new file and never overwrites one. The tempo of the MPC is written into it. The frame around the file name shows the result: yellow is busy, green loaded, cyan saved, red an error.
+- **DEL** (since 2.9) deletes the chosen file after a question. It only works on your own files in a `WaveChip64 Patterns` folder; for the files that come with the plugin it is grey. What is in the tracker stays.
 
-Everything is also saved with your MPC project.
+Everything is also saved with your MPC project. Since 2.8.3 the project also remembers which file was chosen. It is chosen again when the project is loaded, as soon as the file is found (a USB stick may take a few seconds after the start). If it is not there, the first file in the list is chosen.
 
-The plugin comes with ten files: `song template`, `chip song instruments`, `arp cascade`, `bass acid slide`, `demo arp groove`, `demo slide lead`, `drums kit groove`, `drums synth beat`, `melody a minor` and `melody waltz`.
+The plugin comes with eleven files: `song template`, `chip song instruments`, `chip song digi`, `arp cascade`, `bass acid slide`, `demo arp groove`, `demo slide lead`, `drums kit groove`, `drums synth beat`, `melody a minor` and `melody waltz`.
 
 **To write your own song on a computer, start with `song template.txt`** in the plugin folder under `Content/Patterns`. It is a small working song with comments that explain every line. Copy it, change it and save it under a new name.
 
@@ -188,18 +221,21 @@ There are 35 instruments, `1` to `9` and `A` to `Z`. Every project starts with t
 1. Choose a file.
 2. For MIDI, assign the tracks to the three voices. For SID, pick the tune.
 3. Save the song file and copy it into `WaveChip64 Patterns`.
-4. Set the MPC to the BPM and the number of bars shown.
+4. Load it on the TRACKER page and set the MPC to the BPM and the number of bars shown in the title bar.
 
-Vibrato, fast slides and long filter moves are lost. Please convert and share only music you have the rights to.
+If a SID tune plays samples through the volume register, the converter takes them over: the sounds and their notes go into the DIGI column. Very fast chains of short samples are joined into longer sounds.
+
+Vibrato, fast slides and long filter moves are lost. Samples made in other ways, for example with pulse width tricks, are not found. Please convert and share only music you have the rights to.
 
 ## Good to know
 
 - This is not a cycle-exact chip emulation. High notes alias, which is part of the lo-fi sound.
 - Every voice has its own filter. The original chip had one for all voices.
 - The oscilloscope on the OSC page rests while the tracker plays, to save processing power.
+- Digis are mono, 4 bit and about 8 kHz, on purpose. Songs with digis load in older versions too, but without the DIGI column.
 - The loop position of a song can only be set in the song file.
 - Patterns cannot be copied or pasted on the MPC yet.
-- Files can only be renamed or deleted on a computer.
+- Files can only be renamed on a computer.
 - External plugins are a beta feature of the MPC. Save your work often.
 
 ## License

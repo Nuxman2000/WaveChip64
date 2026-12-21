@@ -44,8 +44,9 @@ TOPICS = {
     2: ("PAT - PATTERN", "THE PATTERN YOU SEE AND EDIT. THE TRACKER HAS 64 PATTERNS (01-40 HEX) OF 64 ROWS. "
                          "WITH SONG OFF THIS PATTERN LOOPS. THE ARROWS STEP THROUGH THE PATTERNS."),
     3: ("BARS", "HOW MANY BARS YOUR MPC SEQUENCE NEEDS: FOR THE WHOLE SONG (SONG ON) OR FOR ONE PATTERN. "
-                "A SHORTER SEQUENCE LOOPS BACK EARLY, AND THE SONG NEVER REACHES ITS LATER PATTERNS. "
-                "SET THE SEQUENCE LENGTH ON THE MPC."),
+                "SET THAT LENGTH ON THE MPC. FRAME: GREEN = THE SEQUENCE FITS, YELLOW = NOTHING IS MISSING, BUT THE "
+                "LENGTH DIFFERS, RED = TOO SHORT, LATER PARTS NEVER PLAY. VIOLET = NOT KNOWN YET, LET THE SEQUENCE "
+                "PLAY ONCE."),
     4: ("POS - SONG POSITION", "SONG - : SONG MODE OFF. POS 00-3F: SONG MODE ON. THE ORDER LIST PLAYS ITS "
                                "PATTERNS ONE AFTER THE OTHER, 64 ROWS EACH. THE ARROWS PICK THE POSITION YOU "
                                "EDIT WITH => . WHILE THE SONG PLAYS, POS AND PAT FOLLOW IT."),
@@ -66,26 +67,30 @@ TOPICS = {
     11: ("EFFECT VALUE", "00-FF (HEX). SLIDE: SPEED. ARPEGGIO XY: THE NOTE, + X AND + Y SEMITONES IN TURN. "
                          "PULSE WIDTH AND VOLUME: 00 = LOW, FF = HIGH."),
     12: ("PAGES", "THE TABLE SHOWS 16 OF THE 64 ROWS. 00 / 10 / 20 / 30 PICK A PAGE, THE ARROWS STEP. "
-                  "WHILE THE TRACKER PLAYS AND REC IS OFF, THE PAGE FOLLOWS THE PLAYING ROW."),
-    13: ("VOICES 1-3", "THREE VOICES, LIKE THE SOUND CHIP. EACH COLUMN PLAYS ONE NOTE AT A TIME. WHILE "
-                       "THE TRACKER RUNS, NOTES YOU PLAY LIVE USE VOICES 4-8."),
+                  "WHILE THE TRACKER PLAYS, THE PAGE FOLLOWS THE PLAYING ROW."),
+    13: ("COLUMN HEADS - MIXER", "TAP VOICE 1-3 OR DIGI: THE KNOBS ON THE RIGHT BECOME A MIXER, ONE VOLUME PER "
+                                 "COLUMN. IT WORKS WHILE THE SONG PLAYS. OFF = SILENT. TAP A CELL TO GET THE EDIT KNOBS "
+                                 "BACK. NOTES YOU PLAY LIVE USE VOICES 4-8 AND ARE NOT CHANGED."),
     14: ("TRACKER ON / OFF", "GREEN = ON: THE PATTERN (OR THE SONG) PLAYS WHILE THE MPC PLAYS, LOCKED TO ITS "
-                            "TEMPO AND POSITION. THE ARPEGGIATOR AND THE RHYTHM GATE ARE OFF MEANWHILE."),
-    15: ("REC", "ON: NOTES FROM PADS OR A KEYBOARD GO INTO THE CURSOR CELL, THEN THE CURSOR MOVES "
-                "STEP ROWS DOWN. THE NOTE STILL SOUNDS."),
-    16: ("CURRENT INSTRUMENT", "EVERY NOTE YOU ENTER GETS THIS INSTRUMENT. -- = NONE (THE PRESET PLAYS). "
-                              "IT FOLLOWS THE INSTRUMENT CHOSEN ON THE INSTR PAGE."),
-    17: ("=== AND CLR", "=== PUTS A NOTE OFF INTO THE CURSOR CELL AND MOVES ON LIKE A NOTE. CLR EMPTIES "
-                        "THE CURSOR CELL."),
+                            "TEMPO AND POSITION. THE ARPEGGIATOR AND THE RHYTHM GATE ARE OFF MEANWHILE. AN EMPTY TRACKER LEAVES THEM ON."),
+    15: ("REC", "ON (RED): PADS AND KEYS WRITE NOTES. MPC STOPPED: INTO THE CURSOR CELL, THEN THE CURSOR "
+                "MOVES STEP ROWS DOWN. MPC PLAYING: IN TIME, INTO THE PLAYING ROW OF THE CURSOR'S COLUMN. A HELD NOTE GETS === WHERE YOU LET GO."),
+    16: ("CURRENT INSTRUMENT", "EVERY NOTE YOU ENTER GETS THIS INSTRUMENT, AND PADS AND KEYS PLAY IT. -- = NONE (THE PRESET PLAYS). "
+                              "IT FOLLOWS THE INSTRUMENT CHOSEN ON THE INSTR PAGE. WITH THE CURSOR IN DIGI: THE SOUND OF THE DIGI COLUMN."),
+    17: ("=== / CLR / UNDO", "=== PUTS A NOTE OFF INTO THE CURSOR CELL AND MOVES ON. CLR EMPTIES THE CELL. "
+                             "UNDO TAKES BACK THE LAST CHANGES IN THE TABLE, ONE BY ONE (GREY: NOTHING LEFT). "
+                             "CLR TAPPED TWICE ASKS TO CLEAR THE WHOLE PATTERN OR SONG."),
     18: ("R/B - ROWS PER BEAT", "2, 3, 4, 6 OR 8 ROWS PER BEAT. 4: EVERY ROW IS A 1/16 NOTE, A PATTERN "
                                "IS 4 BARS. TURN IT WITH A Q-LINK (TAP THE LEFT TOOLBAR FIRST)."),
-    19: ("STEP", "HOW MANY ROWS THE CURSOR MOVES ON AFTER A NOTE OR === IS ENTERED (0-8)."),
+    19: ("STEP", "HOW MANY ROWS THE CURSOR MOVES ON AFTER A NOTE OR === IS ENTERED (0-8). ONLY FOR ENTERING "
+                "NOTES, NOT FOR PLAYING. TURN IT WITH A Q-LINK (TAP THE LEFT TOOLBAR FIRST)."),
     20: ("PATTERN FILE", "PICK A FILE WITH THE ARROWS. FILES ARE IN A FOLDER 'WAVECHIP64 PATTERNS' AT THE "
                          "TOP OF A DRIVE OR USB STICK. A SONG FILE HOLDS ALL PATTERNS, THE ORDER AND THE "
                          "INSTRUMENTS."),
-    21: ("LOAD / SAVE", "LOAD: A SONG FILE REPLACES THE WHOLE SONG, A PATTERN FILE GOES INTO THE PATTERN "
-                        "YOU EDIT. SAVE WRITES A NEW FILE, IT NEVER OVERWRITES. FRAME: YELLOW BUSY, GREEN "
-                        "LOADED, CYAN SAVED, RED ERROR."),
+    21: ("LOAD / SAVE / DEL", "LOAD: A SONG FILE REPLACES THE WHOLE SONG. A PATTERN FILE ASKS IF A SONG IS THERE: "
+                        "NEW CLEARS IT, INSERT FILLS THE PATTERN SHOWN. SAVE WRITES A NEW FILE, IT NEVER OVERWRITES. "
+                        "DEL DELETES THE FILE AFTER A QUESTION: ONLY YOUR OWN, IT IS GREY FOR THE FILES THAT CAME WITH THE PLUGIN. "
+                        "FRAME: YELLOW BUSY, GREEN LOADED, CYAN SAVED, RED ERROR."),
     22: ("EDIT KNOBS", "NOTE, CELL WAVE, EFFECT AND FX VALUE OF THE CURSOR CELL. TAP A CELL, THEN TURN "
                        "THE KNOBS OR THEIR Q-LINKS."),
 }
@@ -93,8 +98,30 @@ TOPICS = {
 del TOPICS[22]                                # the knob column now holds the explanation itself
 TOPICS[1] = ("HELP", "TAP ANY BUTTON, FIELD OR COLUMN OF THIS PAGE TO SEE WHAT IT DOES. WHILE HELP IS "
                      "ON, TAPS CHANGE NOTHING. THE Q-LINK KNOBS STILL WORK. TAP ? AGAIN TO LEAVE HELP.")
+# 2.7: appended, so the other topics keep their numbers
+TOPICS[22] = ("BPM - SONG TEMPO", "THE TEMPO THIS SONG WAS MADE FOR. SET IT ON THE MPC, THE PLUGIN CANNOT DO THAT. "
+                                  "FRAME: GREEN = THE MPC MATCHES, YELLOW = CLOSE (WITHIN 2 BPM), RED = FAR OFF. "
+                                  "--- = THE FILE NAMES NO TEMPO. SAVE WRITES THE TEMPO OF THE MPC INTO THE FILE.")
+TOPICS[23] = ("DIGI", "A FOURTH VOICE: 4-BIT SAMPLES, ONE AT A TIME. A CELL IS A NOTE AND THE NUMBER OF A SOUND. TAP A CELL: "
+                      "THE ARROWS AT INSTRUMENT PICK THE SOUND, NOTE SETS THE PITCH, === STOPS IT. EFFECTS: 1, 2, 5. "
+                      "YOUR OWN SOUNDS: WAV FILES IN A FOLDER 'WAVECHIP64 DIGIS' ON A DRIVE.")
+# 2.9: the panel is as high as the longest text, for all 23 topics, and the MPC loads all of them when the
+# page opens. The longest texts are shorter now: no topic needs more than MAX_LINES_TEXT lines.
+TOPICS[3] = ("BARS", "THE BARS YOUR MPC SEQUENCE NEEDS. SET THIS LENGTH ON THE MPC. "
+                     "FRAME: GREEN = IT FITS, YELLOW = OTHER LENGTH, NOTHING MISSING, RED = TOO SHORT. "
+                     "VIOLET = NOT KNOWN YET, PLAY THE SEQUENCE ONCE.")
+TOPICS[21] = ("LOAD / SAVE / DEL", "LOAD: A SONG FILE REPLACES THE SONG. A PATTERN ON A SONG ASKS: NEW (CLEARS THE SONG) "
+                                   "OR INSERT. SAVE WRITES A NEW FILE. DEL DELETES YOUR OWN FILE AFTER A "
+                                   "QUESTION. FRAME: YELLOW BUSY, GREEN LOADED, CYAN SAVED, RED ERROR.")
+TOPICS[22] = ("BPM - SONG TEMPO", "THE TEMPO THIS SONG WAS MADE FOR. SET IT ON THE MPC, THE PLUGIN CANNOT. FRAME: GREEN = THE MPC "
+                                  "MATCHES, YELLOW = WITHIN 2 BPM, RED = FAR OFF. --- = NO TEMPO IN THE FILE. SAVE WRITES THE "
+                                  "MPC'S TEMPO INTO THE FILE.")
+TOPICS[23] = ("DIGI", "4-BIT SAMPLES, ONE AT A TIME. A CELL IS A NOTE AND A SOUND NUMBER. TAP A CELL: THE "
+                      "INSTRUMENT ARROWS PICK THE SOUND, NOTE THE PITCH, === STOPS IT. EFFECTS 1, 2, 5. OWN SOUNDS: "
+                      "WAV FILES IN 'WAVECHIP64 DIGIS'.")
+MAX_LINES_TEXT = 12
 # "Help Topic" values: topic k = value k - 1 (0 = how help works)
-NUM_TOPICS = max(TOPICS)                      # 21 values (src/WaveChip64.cpp kHelpTopics)
+NUM_TOPICS = max(TOPICS)                      # 23 values (src/WaveChip64.cpp kHelpTopics)
 
 
 def value(topic):
@@ -104,15 +131,22 @@ def value(topic):
 # tap areas: (topic, x, y, w, h); later ones lie on top. Each stays inside one Q-Link frame of the
 # page (tracker_page TABLE_RECT, TOOLBAR_RECT, FILE_RECT) or outside all of them.
 TABLE_Y, TABLE_H = t.ROW_Y0, t.VIEW_ROWS * t.ROW_H
-TAPS = [(13, 12, 44, 904, 20), (6, 12, TABLE_Y, 66, TABLE_H)]
+TAPS = [(13, 12, 44, 900, 48),   # 2.9: the heads are 48 px
+        (6, 12, TABLE_Y, 66, TABLE_H)]
 for vx in t.VOICE_X:
-    TAPS += [(7, vx, TABLE_Y, 66, TABLE_H), (8, vx + 66, TABLE_Y, 30, TABLE_H), (9, vx + 96, TABLE_Y, 54, TABLE_H),
-             (10, vx + 150, TABLE_Y, 40, TABLE_H), (11, vx + 190, TABLE_Y, 70, TABLE_H)]
+    _s = t.SEGS
+    TAPS += [(7, vx, TABLE_Y, _s["note"][1], TABLE_H), (8, vx + _s["ins"][0], TABLE_Y, _s["ins"][1], TABLE_H),
+             (9, vx + _s["wfx"][0], TABLE_Y, t.FX_AT - _s["wfx"][0], TABLE_H),
+             (10, vx + t.FX_AT, TABLE_Y, _s["hi"][0] - t.FX_AT, TABLE_H),
+             (11, vx + _s["hi"][0], TABLE_Y, t.VOICE_W - _s["hi"][0], TABLE_H)]
+TAPS += [(23, t.DIGI_X, TABLE_Y, t.DIGI_W, TABLE_H)]   # 2.8
 TAPS += [(12, 918, 48, 52, 478),
          (2, 14, t.HEAD_BOX_Y, 188, t.HEAD_BOX_H), (3, 214, t.HEAD_BOX_Y, 120, t.HEAD_BOX_H),
          (4, 546, t.HEAD_BOX_Y, 188, t.HEAD_BOX_H), (5, 742, t.HEAD_BOX_Y, 180, t.HEAD_BOX_H),
-         (14, 14, 550, 130, 60), (15, 150, 550, 130, 60), (16, 286, 550, 226, 60), (17, 518, 550, 130, 60),
-         (18, 654, 550, 70, 60), (19, 730, 550, 62, 60), (20, 798, 550, 318, 60), (21, 1118, 550, 134, 60)]
+         (22, t.BPM_BOX[0], t.HEAD_BOX_Y, t.BPM_BOX[1], t.HEAD_BOX_H),
+         (14, 14, 550, 130, 60), (18, 150, 550, 70, 60), (15, 226, 550, 64, 60), (16, 298, 550, 226, 60),
+         (17, 530, 550, 194, 60), (19, 730, 550, 62, 60),
+         (20, 798, 550, 292, 60), (21, 1090, 550, 182, 60)]   # 2.9: to DEL; R/B beside TRACKER
 
 
 def check_font(text):
@@ -132,6 +166,10 @@ def wrap(text):
     if cur:
         lines.append(cur)
     return lines
+
+
+for _k, (_t, _x) in TOPICS.items():   # 2.9: keep the pictures small
+    assert len(wrap("? " + _t)) + len(wrap(_x)) <= MAX_LINES_TEXT, (_k, _t, len(wrap("? " + _t)) + len(wrap(_x)))
 
 
 # 2.4.6: the panel is only as high as the longest text needs (its pictures stay in the MPC's memory)
@@ -212,18 +250,71 @@ def ask_panel(title="LOAD THIS FILE?", lines=("IT REPLACES YOUR PATTERN OR SONG.
     return c
 
 
-def ask_button(text):
+def ask_button(text, w=ASK_BTN_W):
     check_font(text)
-    c = a.pixel_button(ASK_BTN_W, ASK_BTN_H, False)
-    a.draw_text_centred(c, ASK_BTN_W // 2, (ASK_BTN_H - 21) // 2, text, 3, a.WHITE)
+    c = a.pixel_button(w, ASK_BTN_H, False)
+    a.draw_text_centred(c, w // 2, (ASK_BTN_H - 21) // 2, text, 3, a.WHITE)
     return c
+
+
+# 2.9: "CLEAR THE GRID?" on "Clear Ask" (0 Off, 1 Ask, 2 Pattern, 3 Song): CLR tapped twice. The box
+# says "PAT 01  -   6 OF 64 PATTERNS USED"; the two numbers are film strips on "Clear Pat" / "Clear Used".
+CASK_LINES = ("PATTERN = ONLY THE PATTERN SHOWN", "SONG = ALL PATTERNS. UNDO BRINGS IT BACK.")
+CASK_TEXT = ("PAT ", "  -  ", " OF 64 PATTERNS USED")      # around the two 2-letter numbers
+CASK_BTN_W = 150
+CASK_BTNS = tuple((ASK_X + 15 + k * (CASK_BTN_W + 10), ASK_Y + ASK_H - ASK_BTN_H - 18) for k in range(3))
+CASK_CH = 12                                                   # scale 2: 6 px advance x 2
+
+
+def _cask_layout():
+    """x of every text piece and of the two numbers, relative to the panel; y of the line."""
+    nx, ny, nw, nh = ASK_NAME
+    total = (len(CASK_TEXT[0]) + 2 + len(CASK_TEXT[1]) + 2 + len(CASK_TEXT[2])) * CASK_CH
+    x = nx - ASK_X + (nw - total) // 2
+    y = ny - ASK_Y + (nh - 14) // 2
+    pat_x = x + len(CASK_TEXT[0]) * CASK_CH
+    used_x = pat_x + (2 + len(CASK_TEXT[1])) * CASK_CH
+    return x, y, pat_x, used_x
+
+
+def clear_panel():
+    c = ask_panel("CLEAR THE GRID?", CASK_LINES)
+    x, y, pat_x, used_x = _cask_layout()
+    for text in CASK_TEXT: check_font(text)
+    a.draw_text(c, x, y, CASK_TEXT[0], 2, TITLE_COL)
+    a.draw_text(c, pat_x + 2 * CASK_CH, y, CASK_TEXT[1], 2, TITLE_COL)
+    a.draw_text(c, used_x + 2 * CASK_CH, y, CASK_TEXT[2], 2, TITLE_COL)
+    return c
+
+
+def clear_numbers(pat):
+    """PAT: 64 frames "01".."40" (hex, as the title bar); used: 65 frames " 0".."64"."""
+    out = []
+    for k in range(64 if pat else 65):
+        c = a.Canvas(2 * CASK_CH, 18)
+        c.rect(0, 0, 2 * CASK_CH, 18, t.SCREEN)
+        a.draw_text(c, 0, 2, ("%02X" % (k + 1)) if pat else ("%2d" % k), 2, TITLE_COL)
+        out.append(c)
+    return out
+
+
+# 2.8.2: a pattern file on top of a song ("Load Ask" = 3): NEW (2), INSERT (4), NO (0)
+ASK_STEPS = 5
+ASK3_LINES = ("NEW = CLEAR THE SONG, LOAD THIS ONLY", "INSERT = PUT IT INTO THE PATTERN SHOWN")
+ASK3 = tuple((ASK_X + 20 + k * 160, ASK_Y + ASK_H - ASK_BTN_H - 18) for k in range(3))
 
 
 def files():
     return [("help_panel.png", panel_frames()), ("help_button.png", help_button_frames()),
             ("help_q_tap.png", [t.tap_area(HELP_BTN[2], HELP_BTN[3])]),
-            ("ask_panel.png", [ask_panel()]), ("ask_yes.png", [ask_button("YES")]),
-            ("ask_no.png", [ask_button("NO")])] + tap_images()
+            ("ask_panel.png", [ask_panel()]), ("ask_panel3.png", [ask_panel(lines=ASK3_LINES)]),
+            ("ask_new.png", [ask_button("NEW")]), ("ask_insert.png", [ask_button("INSERT")]), ("ask_yes.png", [ask_button("YES")]),
+            ("ask_no.png", [ask_button("NO")]),
+            ("fask_panel.png", [ask_panel("DELETE THIS FILE?", ("IT CANNOT BE BROUGHT BACK.", "WHAT IS IN THE TRACKER STAYS."))]),   # 2.9
+            ("ask_delete.png", [ask_button("DELETE")]),
+            ("cask_panel.png", [clear_panel()]), ("cask_pat.png", clear_numbers(True)),       # 2.9
+            ("cask_used.png", clear_numbers(False)), ("ask_pattern.png", [ask_button("PATTERN", CASK_BTN_W)]),
+            ("ask_song.png", [ask_button("SONG", CASK_BTN_W)]), ("cask_no.png", [ask_button("NO", CASK_BTN_W)])] + tap_images()
 
 
 def _bounds(x, y, w, h, handle):
@@ -254,10 +345,11 @@ def entries(index):
     return out
 
 
-def ask_entries(index, param="Load Ask", image="ask_panel.png", letters="File Char", tag=""):
+def ask_entries(index, param="Load Ask", image="ask_panel.png", letters="File Char", tag="", value=1, steps=3,
+                buttons=(("Load Yes", "ask_yes.png", 2, ASK_YES), ("Load No", "ask_no.png", 0, ASK_NO))):
     """The load question: panel, file name (MPC text), YES and NO (radio buttons on "Load Ask")."""
     ask = index[param]
-    shown = shown_while(index, param, 1, 3)
+    shown = shown_while(index, param, value, steps)
     out = []
     e = t._entry(tag + "Ask Panel", "Image", {"version": 2, "imageType": "Regular", "colour": "0",
                                         "image": image}, ask, ASK_X, ASK_Y, ASK_W, ASK_H)
@@ -268,9 +360,43 @@ def ask_entries(index, param="Load Ask", image="ask_panel.png", letters="File Ch
         x, y, w, h = (int(v) for v in e["bounds"]["bounds"].split())
         e["bounds"] = _bounds(x, y, w, h, shown)
         out.append(e)
-    for name, img, button_id, (x, y) in (("Load Yes", "ask_yes.png", 2, ASK_YES), ("Load No", "ask_no.png", 0, ASK_NO)):
-        e = t._button(tag + name, img, img, button_id, 3, ask, x, y, ASK_BTN_W, ASK_BTN_H)
+    for name, img, button_id, (x, y) in buttons:
+        e = t._button(tag + name, img, img, button_id, steps, ask, x, y, ASK_BTN_W, ASK_BTN_H)
         e["bounds"] = _bounds(x, y, ASK_BTN_W, ASK_BTN_H, shown)
+        out.append(e)
+    return out
+
+
+def load_ask_entries(index):
+    """Both questions of LOAD: YES / NO, and NEW / INSERT / NO for a pattern file on top of a song."""
+    return ask_entries(index, steps=ASK_STEPS) + ask_entries(index, image="ask_panel3.png", tag="P ", value=3, steps=ASK_STEPS, buttons=(
+        ("Load New", "ask_new.png", 2, ASK3[0]), ("Load Insert", "ask_insert.png", 4, ASK3[1]), ("Load No", "ask_no.png", 0, ASK3[2])))
+
+
+def file_del_entries(index):
+    """2.9: "DELETE THIS FILE?" on "File Del Ask" (0 Off, 1 Ask, 2 Yes): DELETE and NO."""
+    return ask_entries(index, "File Del Ask", "fask_panel.png", "File Char", "FDel ", buttons=(
+        ("File Del Yes", "ask_delete.png", 2, ASK_YES), ("File Del No", "ask_no.png", 0, ASK_NO)))
+
+
+def clear_ask_entries(index):
+    """2.9: CLEAR THE GRID? panel, the two numbers, PATTERN / SONG / NO (radio buttons on "Clear Ask")."""
+    ask = index["Clear Ask"]
+    shown = shown_while(index, "Clear Ask", 1, 4)
+    e = t._entry("CAsk Panel", "Image", {"version": 2, "imageType": "Regular", "colour": "0",
+                                         "image": "cask_panel.png"}, ask, ASK_X, ASK_Y, ASK_W, ASK_H)
+    e["bounds"] = _bounds(ASK_X, ASK_Y, ASK_W, ASK_H, shown)
+    out = [e]
+    _x, y, pat_x, used_x = _cask_layout()
+    for name, img, frames, param, x in (("CAsk Pat", "cask_pat.png", 64, "Clear Pat", pat_x),
+                                         ("CAsk Used", "cask_used.png", 65, "Clear Used", used_x)):
+        e = t._strip(name, img, frames, index[param], ASK_X + x, ASK_Y + y - 2, 2 * CASK_CH, 18)
+        e["bounds"] = _bounds(ASK_X + x, ASK_Y + y - 2, 2 * CASK_CH, 18, shown)
+        out.append(e)
+    for (name, img, button_id), (x, y) in zip((("CAsk Pattern", "ask_pattern.png", 2), ("CAsk Song", "ask_song.png", 3),
+                                                ("CAsk No", "cask_no.png", 0)), CASK_BTNS):
+        e = t._button(name, img, img, button_id, 4, ask, x, y, CASK_BTN_W, ASK_BTN_H)
+        e["bounds"] = _bounds(x, y, CASK_BTN_W, ASK_BTN_H, shown)
         out.append(e)
     return out
 

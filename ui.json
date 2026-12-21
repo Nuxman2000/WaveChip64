@@ -125,25 +125,25 @@
       "name": "TRACKER",
       "background": "bg_tracker.png",
       "controls": [
-        { "param": "Tracker", "widget": "knob" },
-        { "param": "Edit Row", "widget": "knob" },
-        { "param": "Pat File", "widget": "knob" },
         { "param": "Note", "widget": "knob", "overlay": "menu" },
+        { "param": "Tracker", "widget": "knob" },
+        { "param": "Vol Voice 1", "widget": "knob" },
+        { "param": "Pat File", "widget": "knob" },
 
-        { "param": "Track Rec", "widget": "knob" },
-        { "param": "Edit Voice", "widget": "knob" },
-        { "param": "Pattern", "widget": "knob" },
         { "param": "Cell Wave", "widget": "knob", "overlay": "menu" },
-
         { "param": "Rows/Beat", "widget": "knob", "overlay": "menu" },
-        { "param": "Edit Step", "widget": "knob" },
-        { "param": "Song", "widget": "knob" },
-        { "param": "Effect", "widget": "knob", "overlay": "menu" },
+        { "param": "Vol Voice 2", "widget": "knob" },
+        { "param": "Pattern", "widget": "knob" },
 
-        { "param": "Trk Page", "widget": "knob" },
-        { "param": "Cell Instr", "widget": "knob" },
-        { "param": "Pos Pattern", "widget": "knob" },
-        { "param": "Fx Value", "widget": "knob" }
+        { "param": "Effect", "widget": "knob", "overlay": "menu" },
+        { "param": "Track Rec", "widget": "knob" },
+        { "param": "Vol Voice 3", "widget": "knob" },
+        { "param": "Song", "widget": "knob" },
+
+        { "param": "Fx Value", "widget": "knob" },
+        { "param": "Edit Step", "widget": "knob" },
+        { "param": "Vol Digi", "widget": "knob" },
+        { "param": "Pos Pattern", "widget": "knob" }
       ]
     },
     {

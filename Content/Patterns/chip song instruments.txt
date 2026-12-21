@@ -1,4 +1,5 @@
 WaveChip64 pattern
+bpm 120
 rows/beat 4
 chip 6581
 # a whole chip tune from the instruments: 6 lead (voice 1), 7/8 chord arpeggios (voice 2),

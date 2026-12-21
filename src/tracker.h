@@ -38,6 +38,11 @@ constexpr int kSlots = 64, kOrderMax = 64;
 constexpr int kSlotCells = kRows * kVoices;              // 192 packed cells per pattern
 constexpr int kViewCells = kViewRows * kVoices;          // 48 cells on screen
 
+// 2.8: the DIGI column right of the voices (digi.h). Its cells are Cells too: note, ins = number of the
+// sound, fx (Slide Up / Down, Volume) and val. They are kept and saved apart from the voices, so
+// everything older versions know stays as it was.
+constexpr int kDigi = kVoices, kCols = kVoices + 1;
+
 constexpr int kNoteEmpty = 0, kNoteOff = 1, kNoteFirst = 2;
 constexpr int kMidiLow = 12, kNumPitches = 96;           // C-0 (MIDI 12) .. B-7 (MIDI 107); C-4 = MIDI 60
 constexpr int kNumNotes = kNoteFirst + kNumPitches;      // 98 note values
@@ -87,11 +92,12 @@ inline int midiForNote(int n) { return kMidiLow + n - kNoteFirst; }
 struct SongData
 {
     uint32_t cells[kSlots * kSlotCells] = {};
+    uint32_t digi[kSlots * kRows] = {};  // 2.8
     uint8_t  order[kOrderMax] = {};     // 0 = end, 1..64 = pattern
     int      loop = 0;                  // position the song goes on at after its end
-    void clear()                        // in place: 49 KB, too much for a temporary on a small stack
+    void clear()                        // in place: 65 KB, too much for a temporary on a small stack
     {
-        std::memset(cells, 0, sizeof(cells)); std::memset(order, 0, sizeof(order)); loop = 0;
+        std::memset(cells, 0, sizeof(cells)); std::memset(digi, 0, sizeof(digi)); std::memset(order, 0, sizeof(order)); loop = 0;
     }
 };
 
@@ -105,11 +111,11 @@ public:
     Cell get(int row, int voice) const { return getAt(edit(), row, voice); }
     Cell getAt(int slot, int row, int voice) const
     {
-        return unpack(cells_[slot][row][voice].load(std::memory_order_relaxed));
+        return unpack((voice == kDigi ? digi_[slot][row] : cells_[slot][row][voice]).load(std::memory_order_relaxed));
     }
     void set(int row, int voice, const Cell& c)
     {
-        cells_[edit()][row][voice].store(pack(sanitise(c)), std::memory_order_relaxed);
+        (voice == kDigi ? digi_[edit()][row] : cells_[edit()][row][voice]).store(pack(sanitise(c)), std::memory_order_relaxed);
     }
     int  edit() const { return edit_.load(std::memory_order_relaxed); }
     void setEdit(int slot) { edit_.store(slot < 0 ? 0 : slot >= kSlots ? kSlots - 1 : slot, std::memory_order_relaxed); }
@@ -161,6 +167,8 @@ public:
         for (auto& s : cells_)
             for (auto& r : s)
                 for (auto& c : r) c.store(0u, std::memory_order_relaxed);
+        for (auto& s : digi_)
+            for (auto& c : s) c.store(0u, std::memory_order_relaxed);
         for (auto& o : order_) o.store(0, std::memory_order_relaxed);
         loop_.store(0, std::memory_order_relaxed);
     }
@@ -168,7 +176,19 @@ public:
     {
         for (const auto& r : cells_[slot])
             for (const auto& c : r) if (c.load(std::memory_order_relaxed) != 0u) return false;
+        return digiBlank(slot);
+    }
+    bool digiBlank(int slot) const
+    {
+        for (const auto& c : digi_[slot]) if (c.load(std::memory_order_relaxed) != 0u) return false;
         return true;
+    }
+    uint64_t digisUsed() const   // bit i: the DIGI column uses sound i somewhere
+    {
+        uint64_t m = 0;
+        for (int s = 0; s < kSlots; ++s)
+            for (const auto& c : digi_[s]) m |= (uint64_t)1 << unpack(c.load(std::memory_order_relaxed)).ins;
+        return m & ~(uint64_t)1;
     }
     // 2.3: true while no cell holds anything (a new instance; nothing worth saving)
     bool blank() const
@@ -205,17 +225,60 @@ public:
         for (int p = 0; p < kOrderMax; ++p) out.push_back((uint8_t)orderAt(p));
         for (int s = 1; s < slots; ++s) putSlot(out, s);
     }
+    // 2.8, after that: "WDIG" | u8 version 1 | u16 number of cells | each: u8 pattern - 1 | u8 row | note,
+    // wave + ins, fx, val; then the sounds (DigiBank::save). Only written if the column is used.
+    bool hasDigi() const
+    {
+        for (int s = 0; s < kSlots; ++s) if (!digiBlank(s)) return true;
+        return false;
+    }
+    void saveDigi(std::vector<uint8_t>& out) const
+    {
+        for (char c : { 'W', 'D', 'I', 'G' }) out.push_back((uint8_t)c);
+        out.push_back(1);
+        const size_t at = out.size();
+        out.push_back(0); out.push_back(0);
+        int n = 0;
+        for (int s = 0; s < kSlots; ++s)
+            for (int r = 0; r < kRows; ++r)
+            {
+                const uint32_t u = digi_[s][r].load(std::memory_order_relaxed);
+                if (u == 0u) continue;
+                out.push_back((uint8_t)s); out.push_back((uint8_t)r);
+                for (int b = 0; b < 4; ++b) out.push_back((uint8_t)(u >> (8 * b)));
+                ++n;
+            }
+        out[at] = (uint8_t)n; out[at + 1] = (uint8_t)(n >> 8);
+    }
+    // finds that block from position `from` on; returns where the sounds begin (0 = no block)
+    static size_t parseDigi(const uint8_t* d, size_t n, size_t from, uint32_t* dst)
+    {
+        for (size_t p = from; p + 7 <= n; ++p)
+        {
+            if (std::memcmp(d + p, "WDIG", 4) != 0) continue;
+            const size_t count = (size_t)d[p + 5] | (size_t)d[p + 6] << 8;
+            if (d[p + 4] < 1 || p + 7 + count * 6 > n) return 0;
+            for (const uint8_t* q = d + p + 7; q < d + p + 7 + count * 6; q += 6)
+                if (q[0] < kSlots && q[1] < kRows)
+                    dst[q[0] * kRows + q[1]] = pack(sanitise(unpack((uint32_t)q[2] | (uint32_t)q[3] << 8 | (uint32_t)q[4] << 16 | (uint32_t)q[5] << 24)));
+            return p + 7 + count * 6;
+        }
+        return 0;
+    }
     // Parses a saved state into dst: pattern 1 from "WTRK", the rest from "WSNG" (if there is one;
     // without it the other patterns and the order are empty). Unknown or damaged data: false.
-    static bool parse(const uint8_t* d, size_t n, SongData& dst, int& editSlot)
+    // digiSounds (2.8): where the sounds of the DIGI column begin, 0 = none
+    static bool parse(const uint8_t* d, size_t n, SongData& dst, int& editSlot, size_t* digiSounds = nullptr)
     {
+        if (digiSounds) *digiSounds = 0;
         if (d == nullptr || n < 7 || std::memcmp(d, "WTRK", 4) != 0 || d[4] < 1) return false;
         const int rows = d[5], voices = d[6];
         if ((size_t)7 + (size_t)rows * (size_t)voices * 4u > n) return false;
         dst.clear();
         editSlot = 0;
         getSlot(d + 7, rows, voices, dst.cells);
-        for (size_t p = 7 + (size_t)rows * (size_t)voices * 4u; p + 9 <= n; ++p)
+        size_t after = 7 + (size_t)rows * (size_t)voices * 4u;
+        for (size_t p = after; p + 9 <= n; ++p)
         {
             if (std::memcmp(d + p, "WSNG", 4) != 0) continue;
             const int slots = d[p + 5], olen = d[p + 6];
@@ -227,23 +290,28 @@ public:
             const uint8_t* q = d + p + 9 + olen;
             for (int s = 1; s < slots; ++s, q += kSlotCells * 4)
                 if (s < kSlots) getSlot(q, kRows, kVoices, dst.cells + s * kSlotCells);
+            after = need;
             break;
         }
+        const size_t snd = parseDigi(d, n, after, dst.digi);
+        if (digiSounds) *digiSounds = snd;
         return true;
     }
     void loadSong(const SongData& s)
     {
-        for (int k = 0; k < kSlots; ++k) loadSlot(k, s.cells + k * kSlotCells);
+        for (int k = 0; k < kSlots; ++k) loadSlot(k, s.cells + k * kSlotCells, s.digi + k * kRows);
         for (int p = 0; p < kOrderMax; ++p) order_[p].store(s.order[p], std::memory_order_relaxed);
         loop_.store(s.loop, std::memory_order_relaxed);
     }
-    void loadSlot(int slot, const uint32_t* src)
+    void loadSlot(int slot, const uint32_t* src, const uint32_t* digi)
     {
+        for (int r = 0; r < kRows; ++r) digi_[slot][r].store(digi[r], std::memory_order_relaxed);
         for (int r = 0; r < kRows; ++r)
             for (int v = 0; v < kVoices; ++v) cells_[slot][r][v].store(src[r * kVoices + v], std::memory_order_relaxed);
     }
-    void copySlot(int slot, uint32_t* dst) const
+    void copySlot(int slot, uint32_t* dst, uint32_t* digi) const
     {
+        for (int r = 0; r < kRows; ++r) digi[r] = digi_[slot][r].load(std::memory_order_relaxed);
         for (int r = 0; r < kRows; ++r)
             for (int v = 0; v < kVoices; ++v) dst[r * kVoices + v] = cells_[slot][r][v].load(std::memory_order_relaxed);
     }
@@ -271,6 +339,7 @@ private:
     }
 
     std::atomic<uint32_t> cells_[kSlots][kRows][kVoices];
+    std::atomic<uint32_t> digi_[kSlots][kRows];   // 2.8
     std::atomic<uint8_t>  order_[kOrderMax];
     std::atomic<int>      loop_{ 0 }, edit_{ 0 };
 };

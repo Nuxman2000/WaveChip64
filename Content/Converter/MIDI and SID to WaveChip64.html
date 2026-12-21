@@ -45,7 +45,7 @@ header p{max-width:60ch;margin:12px 0 0;color:var(--soft)}
 <header><div class="wrap">
   <div>
     <h1>MIDI &amp; SID <b>→</b> WaveChip64</h1>
-    <p>Turns a MIDI file or a SID music file into a song file for the tracker. A SID file is played here in your browser on a small simulated home computer, and its notes, tempo and instruments are read from the sound chip. Put the song file into the folder <b>WaveChip64 Patterns</b> on a USB stick and load it on the MPC with LOAD.</p>
+    <p>Turns a MIDI file or a SID music file into a song file for the tracker. A SID file is played here in your browser on a small simulated home computer, and its notes, tempo and instruments are read from the sound chip. If the tune plays samples ("digis"), they go into the DIGI column. Put the song file into the folder <b>WaveChip64 Patterns</b> on a USB stick and load it on the MPC with LOAD.</p>
   </div>
   <div id="drop">
     <strong>Drop a MIDI or SID file here</strong>
@@ -131,7 +131,7 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
 .tracker tr.beat td.rn{color:var(--yellow)}
 .tracker tr.bar td{border-top:1px solid #2a2160}
 .tracker td.v{border-right:1px solid #241c55}
-.tracker .n{color:#fff}.tracker .o{color:var(--red)}.tracker .i{color:var(--pink)}
+.tracker .n{color:#fff}.tracker .o{color:var(--red)}.tracker .i{color:var(--pink)}.tracker .d{color:#ffa040}
 .tracker tr.now td{background:#3d2f8f}
 .tracker thead td{position:sticky;top:0;background:#1b1446;color:var(--cyan);font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace;font-size:12px}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
@@ -155,7 +155,7 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
     <ol class="how">
       <li>Put the file into the folder <b>WaveChip64 Patterns</b> at the top level of the stick.</li>
       <li>On the TRACKER page, pick it under PATTERN FILE and tap LOAD.</li>
-      <li>Set the MPC to the BPM shown, make the sequence at least as long as shown, switch TRACKER on and press PLAY.</li>
+      <li>Set the MPC to the BPM shown (the TRACKER page shows it too, its frame turns green when the tempo is right), make the sequence at least as long as shown, check that TRACKER is ON (green) and press PLAY.</li>
     </ol>
     <p class="muted" style="margin:10px 0 0">Listen plays a rough sketch of the first 90 seconds from the chosen position. The real sound comes from WaveChip64 and its instruments.</p>
   </section>
@@ -413,15 +413,16 @@ const WC = (() => {
   // grid: [3][rows] cells {note, ins} or null; nPat patterns of 64 rows
   const MAX_PAT = 64;   // WaveChip64 2.5 or later (16 before)
   function assemble(grid, nPat, o) {
-    const rpb = o.rpb;
+    const rpb = o.rpb, digis = o.digis || [];
     const chunks = [];
     for (let k = 0; k < nPat; k++) {
       const lines = [];
       for (let r = 0; r < 64; r++) {
         const R = k * 64 + r;
-        const cells = [0, 1, 2].map(v => grid[v][R]);
-        if (cells.every(c => !c)) continue;
-        lines.push(hex2(r) + ' | ' + cells.map(c => c ? c.note + ' ' + c.ins + ' ... . ..' : '--- . ... . ..').join(' | '));
+        const cells = [0, 1, 2].map(v => grid[v][R]), dg = digis.length ? grid[3][R] : null;
+        if (cells.every(c => !c) && !dg) continue;
+        lines.push(hex2(r) + ' | ' + cells.map(c => c ? c.note + ' ' + c.ins + ' ... . ..' : '--- . ... . ..').join(' | ')
+          + (dg ? ' | ' + dg.note + ' ' + dg.ins + ' . ..' : ''));
       }
       chunks.push(lines);
     }
@@ -443,13 +444,22 @@ const WC = (() => {
     L.push('# ' + (o.title || 'import') + ' - converted from ' + (o.source || 'MIDI'));
     if (o.comments) L.push(...o.comments.map(c => '# ' + c));
     L.push(`# MPC: ${+bpm.toFixed(2)} BPM, sequence at least ${Math.ceil(bars)} bars (4/4)`);
+    L.push('bpm ' + +bpm.toFixed(2));
     L.push('rows/beat ' + rpb);
     L.push('chip ' + (o.chip || '6581'));
     L.push('order ' + order.map(hex2).join(' '));
     L.push('loop ' + hex2(loop));
-    L.push('# row | voice 1        | voice 2        | voice 3');
+    L.push('# row | voice 1        | voice 2        | voice 3' + (digis.length ? '        | digi' : ''));
     uniq.forEach((u, k) => { L.push('pattern ' + hex2(k + 1)); L.push(...u.lines); });
     if (o.insLines) { L.push('# instruments: ' + (o.insComment || '')); L.push(...o.insLines); }
+    if (digis.length) {
+      L.push('# digis: 4-bit samples for the DIGI column (WaveChip64 2.8 or later)');
+      for (const d of digis) {
+        L.push(`digi ${d.id}  rate ${d.rate}  note C-4  name ${d.name}`);
+        const x = d.samples.map(v => v.toString(16).toUpperCase()).join('');
+        for (let i = 0; i < x.length; i += 96) L.push('data ' + x.slice(i, i + 96));
+      }
+    }
     return { text: L.join('\n') + '\n', order, patterns: uniq.length, bars, bpm, error, loop };
   }
   const drumRank = e => ({ '1': 0, '2': 1, 'D': 2, 'C': 3, '4': 4, '3': 5 }[e.ins] ?? 9);
@@ -647,6 +657,7 @@ const SIDEMU = (() => {
               lastCtrl[vo] = v;
             }
             sid[r] = v;
+            if (r === 24) digiWrite(v);
           }
           return;
         }
@@ -709,16 +720,48 @@ const SIDEMU = (() => {
     const ror = v => { const c = P & 1; P = (P & 0xFE) | (v & 1); return setNZ((v >> 1) | (c << 7)); };
     const branch = cond => { const o = rd(PC++); if (cond) { PC = (PC + ((o ^ 128) - 128)) & 0xFFFF; cycles++; } };
 
+    // 2.8: sample playback ("digis"): the volume register is written thousands of times a second.
+    // Logged are the values written, and for every load instruction the stretches of rising addresses it reads.
+    let opPC = 0, nW = 0, wVal = new Uint8Array(1 << 16), wPC = new Uint16Array(1 << 16);
+    const runs = [], rS = new Int32Array(65536).fill(-1), rB = new Int32Array(65536), rW0 = new Int32Array(65536), rW1 = new Int32Array(65536);
+    const rC0 = new Float64Array(65536), rC1 = new Float64Array(65536);
+    function digiWrite(v) {
+      if (nW === wVal.length) { const a = new Uint8Array(nW * 2), b = new Uint16Array(nW * 2); a.set(wVal); b.set(wPC); wVal = a; wPC = b; }
+      wVal[nW] = v & 15; wPC[nW++] = opPC;
+    }
+    function closeRun(pc) {
+      const len = rB[pc] - rS[pc], w = rW1[pc] - rW0[pc];
+      if (rS[pc] >= 0 && len >= 24 && w >= len * 0.8 && w <= len * 12) runs.push({ pc, a: rS[pc], b: rB[pc], c0: rC0[pc], c1: rC1[pc], w0: rW0[pc], w1: rW1[pc] });
+      rS[pc] = -1;
+    }
+    function load(a) {
+      if (a > 0x3FF && a !== opPC + 1) {
+        const d = a - rB[opPC];
+        if (rS[opPC] >= 0 && (d === 0 || d === 1) && cycles - rC1[opPC] < 5000) rB[opPC] = a;
+        else { closeRun(opPC); rS[opPC] = rB[opPC] = a; rC0[opPC] = cycles; rW0[opPC] = nW; }
+        rC1[opPC] = cycles; rW1[opPC] = nW;
+      }
+      return rd(a);
+    }
+    function digiLog() {
+      for (let pc = 0; pc < 65536; pc++) closeRun(pc);
+      return { runs: runs.sort((x, y) => x.c0 - y.c0), val: wVal, pc: wPC, n: nW };
+    }
+
     let irqDepth = 0, killed = false;
+    // INC, ASL and the like write the old value back before the new one. Players use that to acknowledge
+    // the raster interrupt (INC $D019); without it the player would be called again and again.
+    function rmw(a) { const v = rd(a); if (a === 0xD019 && io()) wr(a, v); return v; }
     function step() {
+      opPC = PC;
       const op = rd(PC); PC = (PC + 1) & 0xFFFF;
       const [m, mode] = OPS[op];
       let a, v;
       cycles += CYC[op];
       switch (m) {
-        case 'LDA': A = setNZ(rd(addr(mode))); break;
-        case 'LDX': X = setNZ(rd(addr(mode))); break;
-        case 'LDY': Y = setNZ(rd(addr(mode))); break;
+        case 'LDA': A = setNZ(load(addr(mode))); break;
+        case 'LDX': X = setNZ(load(addr(mode))); break;
+        case 'LDY': Y = setNZ(load(addr(mode))); break;
         case 'STA': wr(addr(mode), A); break;
         case 'STX': wr(addr(mode), X); break;
         case 'STY': wr(addr(mode), Y); break;
@@ -727,8 +770,8 @@ const SIDEMU = (() => {
         case 'TSX': X = setNZ(S); break; case 'TXS': S = X; break;
         case 'INX': X = setNZ((X + 1) & 255); break; case 'INY': Y = setNZ((Y + 1) & 255); break;
         case 'DEX': X = setNZ((X - 1) & 255); break; case 'DEY': Y = setNZ((Y - 1) & 255); break;
-        case 'INC': a = addr(mode); wr(a, setNZ((rd(a) + 1) & 255)); break;
-        case 'DEC': a = addr(mode); wr(a, setNZ((rd(a) - 1) & 255)); break;
+        case 'INC': a = addr(mode); wr(a, setNZ((rmw(a) + 1) & 255)); break;
+        case 'DEC': a = addr(mode); wr(a, setNZ((rmw(a) - 1) & 255)); break;
         case 'ADC': adc(rd(addr(mode))); break;
         case 'SBC': sbc(rd(addr(mode))); break;
         case 'AND': A = setNZ(A & rd(addr(mode))); break;
@@ -738,10 +781,10 @@ const SIDEMU = (() => {
         case 'CPX': cmp(X, rd(addr(mode))); break;
         case 'CPY': cmp(Y, rd(addr(mode))); break;
         case 'BIT': v = rd(addr(mode)); P = (P & 0x3D) | (v & 0xC0) | ((A & v) ? 0 : 2); break;
-        case 'ASL': if (mode === 'acc') A = asl(A); else { a = addr(mode); wr(a, asl(rd(a))); } break;
-        case 'LSR': if (mode === 'acc') A = lsr(A); else { a = addr(mode); wr(a, lsr(rd(a))); } break;
-        case 'ROL': if (mode === 'acc') A = rol(A); else { a = addr(mode); wr(a, rol(rd(a))); } break;
-        case 'ROR': if (mode === 'acc') A = ror(A); else { a = addr(mode); wr(a, ror(rd(a))); } break;
+        case 'ASL': if (mode === 'acc') A = asl(A); else { a = addr(mode); wr(a, asl(rmw(a))); } break;
+        case 'LSR': if (mode === 'acc') A = lsr(A); else { a = addr(mode); wr(a, lsr(rmw(a))); } break;
+        case 'ROL': if (mode === 'acc') A = rol(A); else { a = addr(mode); wr(a, rol(rmw(a))); } break;
+        case 'ROR': if (mode === 'acc') A = ror(A); else { a = addr(mode); wr(a, ror(rmw(a))); } break;
         case 'BPL': branch(!(P & 0x80)); break; case 'BMI': branch(P & 0x80); break;
         case 'BVC': branch(!(P & 0x40)); break; case 'BVS': branch(P & 0x40); break;
         case 'BCC': branch(!(P & 1)); break; case 'BCS': branch(P & 1); break;
@@ -759,7 +802,7 @@ const SIDEMU = (() => {
         case 'CLV': P &= ~0x40; break;
         case 'NOP': if (mode !== 'imp' && mode !== 'acc') addr(mode); break;
         // illegal opcodes used by some players
-        case 'LAX': A = X = setNZ(rd(addr(mode))); break;
+        case 'LAX': A = X = setNZ(load(addr(mode))); break;
         case 'SAX': wr(addr(mode), A & X); break;
         case 'DCP': a = addr(mode); v = (rd(a) - 1) & 255; wr(a, v); cmp(A, v); break;
         case 'ISC': a = addr(mode); v = (rd(a) + 1) & 255; wr(a, v); sbc(v); break;
@@ -787,7 +830,7 @@ const SIDEMU = (() => {
     function irqPending() { return ((c1.icr & c1.mask & 0x1F) !== 0) || ((vicIrq & vic[0x1A] & 0x0F) !== 0); }
     function interrupt(vec) {
       push(PC >> 8); push(PC & 255); push((P & 0xEF) | 0x20); P |= 4;
-      PC = rd16(vec); irqDepth++; cycles += 7;
+      PC = rd16(vec); irqDepth++; cycles += 7; clock(7);
     }
     function clock(n) { clockCia(c1, n); clockCia(c2, n); clockVic(n); }
 
@@ -836,7 +879,7 @@ const SIDEMU = (() => {
       setupRsidTimer() { c1.la = hdr.ntsc ? 0x4295 : 0x4025; c1.ta = c1.la; c1.cra = 1; c1.mask = 1; },
       get cycles() { return cycles; }, get pc() { return PC; }, set pc(v) { PC = v; }, get killed() { return killed; },
       get irqDepth() { return irqDepth; }, setI(on) { P = on ? P | 4 : P & ~4; },
-      get ticks() { return ticks; }, onTick, takeTicks() { const t = ticks; ticks = []; return t; },
+      get ticks() { return ticks; }, onTick, takeTicks() { const t = ticks; ticks = []; return t; }, digiLog,
       cia1: c1, vicEnabled: () => vic[0x1A] & 1, ciaRate: () => (c1.cra & 1) ? c1.la : 0,
     };
   }
@@ -853,6 +896,7 @@ const SIDEMU = (() => {
     const total = seconds * clk;
     const info = { name: hdr.name, author: hdr.author, released: hdr.released, songs: hdr.songs, subtune: sub, rsid: hdr.rsid, ntsc: hdr.ntsc, warn: [] };
     const frame = hdr.ntsc ? 17045 : 19656;
+    let t0 = 0;
     if (!hdr.rsid && hdr.play) {
       // PSID: call init, then play once per frame (or at the CIA rate if the speed bit is set)
       m.setI(true);
@@ -861,7 +905,7 @@ const SIDEMU = (() => {
       const cia = (hdr.speed >>> Math.min(sub - 1, 31)) & 1;
       const period = cia && m.ciaRate() ? m.ciaRate() + 1 : frame;
       info.rate = clk / period;
-      const t0 = m.cycles;
+      t0 = m.cycles;
       while (m.cycles - t0 < total && !m.killed) {
         const start = m.cycles;
         m.call(hdr.play, 0, period * 4, false);
@@ -875,7 +919,7 @@ const SIDEMU = (() => {
       if (hdr.rsid) m.setupRsidTimer();
       m.setI(false);
       const back = m.call(init, sub - 1, 4e6, true);
-      const t0 = m.cycles;
+      t0 = m.cycles;
       m.takeTicks();
       m.runFor(total, !back);
       info.ticks = m.takeTicks().map(k => ({ t: (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
@@ -886,6 +930,7 @@ const SIDEMU = (() => {
     if (m.killed) info.warn.push('The player crashed (unknown instruction). The result may be incomplete.');
     if (!info.ticks.length) throw new Error('The player made no sound. This SID file cannot be played here.');
     info.clock = clk;
+    info.digi = m.digiLog(); info.digi.t0 = t0;
     return info;
   }
 
@@ -913,13 +958,22 @@ const SIDCONV = (() => {
     if (dt >= 0.012) {
       // one frame per player call: keep the ticks as they are
       // player calls that wrote nothing were not logged: fill them back in so time stays right
-      const out = [];
+      const out = [], pos = [];
       for (let i = 0; i < ticks.length; i++) {
         if (i) { const k = Math.round((ticks[i].t - ticks[i - 1].t) / dt); for (let j = 1; j < k && j < 50; j++) out.push({ regs: ticks[i - 1].regs, edge: [0, 0, 0] }); }
+        pos.push(out.length);
         out.push({ regs: ticks[i].regs, edge: ticks[i].edge });
       }
       const span = ticks[ticks.length - 1].t - ticks[0].t;
-      return { frames: out, dt: out.length > 1 ? span / (out.length - 1) : dt, multi };
+      const mean = out.length > 1 ? span / (out.length - 1) : dt;
+      const at = t => {                                    // seconds -> frame number (the player may run unevenly)
+        let a = 0, b = ticks.length - 1;
+        if (b < 1 || t <= ticks[0].t) return (t - ticks[0].t) / mean;
+        while (a < b) { const m = (a + b + 1) >> 1; if (ticks[m].t <= t) a = m; else b = m - 1; }
+        if (a === ticks.length - 1) return pos[a] + (t - ticks[a].t) / mean;
+        return pos[a] + (t - ticks[a].t) / (ticks[a + 1].t - ticks[a].t) * (pos[a + 1] - pos[a]);
+      };
+      return { frames: out, dt: mean, multi, at };
     }
     dt = info.ntsc ? 1 / 59.83 : 1 / 50.125; multi = true;
     const n = Math.ceil((ticks[ticks.length - 1].t + 1e-9) / dt) + 1;
@@ -931,7 +985,8 @@ const SIDCONV = (() => {
       while (k < ticks.length && ticks[k].t < end) { regs = ticks[k].regs; for (let v = 0; v < 3; v++) edge[v] |= ticks[k].edge[v]; k++; }
       out[i] = { regs, edge };
     }
-    return { frames: out, dt, multi };
+    const step = dt;
+    return { frames: out, dt, multi, at: t => t / step };
   }
 
   const pitchOf = (freq, clock) => freq ? 69 + 12 * Math.log2(freq * clock / 16777216 / 440) : null;
@@ -976,7 +1031,17 @@ const SIDCONV = (() => {
       base = [...cnt.entries()].sort((a, b) => b[1].n - a[1].n || a[1].first - b[1].first)[0][0];
     } else base = 48;                                       // pure noise: drum, play it at C-3
     base = Math.max(12, Math.min(107, base));
-    let steps = f.slice(0, 48).map(x => ({ w: x.w, o: x.p === null ? 0 : Math.max(-48, Math.min(48, Math.round(x.p) - base)) }));
+    // a short note ends while its sound still changes (drums): the frames after the note end belong to the sound
+    const look = list => list.slice(0, 48).map(x => ({ w: x.w, o: x.p === null ? 0 : Math.max(-48, Math.min(48, Math.round(x.p) - base)) }));
+    let steps = look(f);
+    if (steps.length < 16) {
+      const g = table(steps), P = g.loop < 0 ? 1 : g.n - g.loop, seen = Math.ceil(steps.length / g.speed) - (g.n - P);
+      if (g.loop < 0 ? seen < 6 : seen < 2 * P) {
+        const more = [];
+        for (const x of n.frames.slice(0, 16)) { if (!x.w && more.length >= f.length) { n.quiet = more.length - f.length; break; } more.push(x); }
+        if (more.length > f.length) steps = look(more);
+      }
+    }
     const x0 = n.frames[0];
     // arpeggios: the player's cycle can be at any point when the note starts; start it on its lowest note
     const t = table(steps);
@@ -1023,7 +1088,7 @@ const SIDCONV = (() => {
       for (let i = 0; i < steps.length; i += speed) s.push(steps[i]);
       // every run of `speed` frames must be equal, else this speed loses detail
       let lossy = 0;
-      for (let i = 0; i < steps.length; i++) { const a = steps[i], b = steps[i - (i % speed)]; if (a.w !== b.w || a.o !== b.o) lossy++; }
+      for (let i = 0; i < steps.length; i++) { const a = steps[i], b = steps[i - (i % speed)]; if (a.w !== b.w || a.o !== b.o) lossy += i < 6 && a.w !== b.w ? 99 : 1; }
       if (speed > 1 && lossy > steps.length * 0.05) break;
       const eq = (a, b) => a.w === b.w && a.o === b.o;
       for (let total = 1; total <= 16; total++) {
@@ -1031,8 +1096,8 @@ const SIDCONV = (() => {
         for (let L = 0; L < total && !found; L++) {
           const P = total - L;
           let bad = 0;
-          for (let i = L; i < s.length; i++) if (!eq(s[i], s[L + ((i - L) % P)])) bad++;
-          if (bad <= Math.max(0, (s.length - L) * 0.08)) found = { speed, n: total, loop: P === 1 ? -1 : L, steps: s.slice(0, total) };
+          for (let i = L; i < s.length; i++) { const q = s[L + ((i - L) % P)]; if (!eq(s[i], q)) bad += i < 6 && s[i].w !== q.w ? 99 : 1; }   // a click at the note start is part of the sound
+          if (bad <= Math.max(0, (s.length - L) * 0.08)) found = { speed, n: total, loop: P === 1 || total >= s.length ? -1 : L, steps: s.slice(0, total) };
         }
         if (found) { if (!best || found.n * found.speed < best.n * best.speed) best = found; break; }
       }
@@ -1065,6 +1130,9 @@ const SIDCONV = (() => {
       g.id = IDS[i];
       const rep = g.notes.reduce((a, b) => (b.steps.length > a.steps.length ? b : a));
       g.rep = rep;
+      // the player switches the sound off soon after the note end: a release that is over by then
+      const cut = g.notes.filter(n => n.quiet !== undefined).map(n => n.quiet).sort((a, b) => a - b);
+      if (cut.length) rep.sr = (rep.sr & 0xF0) | Math.min(rep.sr & 15, [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8][cut[cut.length >> 1]] ?? 8);
       g.tab = table(rep.steps);
     });
     // the rest go to the nearest kept group
@@ -1128,7 +1196,7 @@ const SIDCONV = (() => {
   // 6) loop: the earliest point a from which the row stream repeats with period p
   function findLoop(keys) {
     let best = null;
-    let end = keys.length; while (end > 0 && keys[end - 1] === '-|-|-') end--;
+    let end = keys.length; while (end > 0 && /^[-|]+$/.test(keys[end - 1])) end--;
     for (let p = 32; p <= (end - 64) / 2; p++) {
       const m = end - p - 64;      // the last rows may be cut off mid-note
       // bad[i]: row i differs from row i+p; walk back from the end while the mismatch stays under 3 %
@@ -1148,15 +1216,175 @@ const SIDCONV = (() => {
     return best;
   }
 
+  // 7) samples played through the volume register. A stretch of rising addresses is one trigger of a sound,
+  // its first address says which sound, its speed the pitch. The sound itself is what was written to the chip.
+  const DIGI_IDS = '9ABCDEFGHIJKLMNOPQRSTUVWXYZ';        // 1-8 are built into the plugin
+  function digis(info) {
+    const D = info.digi, none = { sounds: [], events: [], lost: 0 };
+    if (!D || !D.runs.length) return none;
+    const byPC = new Map();
+    for (const x of D.runs) if ((x.w1 - x.w0) / (x.c1 - x.c0) * info.clock >= 1000) { if (!byPC.has(x.pc)) byPC.set(x.pc, []); byPC.get(x.pc).push(x); }
+    // the player's own load instruction first; others only where it is silent
+    let raw = [];
+    for (const l of [...byPC.values()].sort((a, b) => b.reduce((s, x) => s + x.b - x.a, 0) - a.reduce((s, x) => s + x.b - x.a, 0)))
+      for (const x of l) if (!raw.some(y => x.c0 < y.c1 && y.c0 < x.c1)) raw.push(x);
+    // some players play an empty sample as a rest (one value all the time): that is no sound
+    raw = raw.filter(x => {
+      const n = new Array(16).fill(0); for (let j = x.w0; j < x.w1; j++) n[D.val[j]]++;
+      return Math.max(...n) < (x.w1 - x.w0) * 0.99;
+    });
+    if (!raw.length) return none;
+    raw.sort((x, y) => x.c0 - y.c0);
+    // a held note: the sound once, then its last part again and again without a gap. That is one long sound.
+    const runs = [];
+    let end = null;                                       // the piece played last
+    for (const r of raw) {
+      const x = Object.assign({}, r, { len: r.b - r.a, speed: (r.b - r.a) / (r.c1 - r.c0) * info.clock }), h = runs[runs.length - 1];
+      if (h && x.pc === h.pc && x.c0 - end.c1 < 0.003 * info.clock && x.a > h.a + 4 && x.a < h.b && x.b <= h.b + 2 && end.b >= h.b - 2
+          && Math.abs(x.speed / h.speed - 1) < 0.04) { h.len += x.len; h.c1 = x.c1; h.w1 = x.w1; h.held = true; }
+      else runs.push(x);
+      end = x;
+    }
+    const keyOf = new Map(); let k = -9;
+    for (const a of [...new Set(runs.map(x => x.a))].sort((x, y) => x - y)) { if (a - k > 4) k = a; keyOf.set(a, k); }
+    const groups = new Map();
+    for (const x of runs) {
+      const key = keyOf.get(x.a);
+      if (!groups.has(key)) groups.set(key, { key, runs: [] });
+      groups.get(key).runs.push(x); x.g = groups.get(key);
+    }
+    const list = [...groups.values()].sort((a, b) => b.runs.length - a.runs.length);
+    const kept = list.slice(0, DIGI_IDS.length).sort((a, b) => a.runs[0].c0 - b.runs[0].c0);
+    const word = ((info.name || '').normalize('NFKD').toUpperCase().match(/[A-Z0-9]+/g) || ['DIGI']).find(w => w.length > 2 && w !== 'THE') || 'DIGI';
+    kept.forEach((g, i) => {
+      g.id = DIGI_IDS[i]; g.name = word.slice(0, 6) + ' ' + (i + 1);
+      const L = g.runs.reduce((a, b) => (b.len > a.len ? b : a));
+      // the music writes the volume too: keep only what comes from the instructions that write every sample
+      const cnt = new Map(); for (let j = L.w0; j < L.w1; j++) cnt.set(D.pc[j], (cnt.get(D.pc[j]) || 0) + 1);
+      let s = []; for (let j = L.w0; j < L.w1; j++) if (cnt.get(D.pc[j]) >= L.len * 0.6) s.push(D.val[j]);
+      if (!s.length) s = Array.from(D.val.slice(L.w0, L.w1));
+      const real = s.length / (L.c1 - L.c0) * info.clock;
+      while (s.length > 64 && s[s.length - 1] === s[s.length - 2]) s.pop();
+      g.samples = s.length > 39000 ? s.slice(0, 39000) : s; g.len = L.len;   // the plugin takes 40000
+      const semi = new Map();                             // the speed used most becomes C-4
+      for (const x of g.runs) { const n = Math.round(12 * Math.log2(x.speed / L.speed)); semi.set(n, (semi.get(n) || 0) + 1); }
+      const n0 = [...semi.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const same = g.runs.filter(x => Math.round(12 * Math.log2(x.speed / L.speed)) === n0);
+      g.base = same.reduce((a, x) => a + x.speed, 0) / same.length;
+      g.rate = Math.max(500, Math.min(48000, Math.round(real * g.base / L.speed)));
+    });
+    const t0 = D.t0 || 0;
+    const events = runs.filter(x => x.g.id).map(x => ({ t: (x.c0 - t0) / info.clock, end: (x.c1 - t0) / info.clock, id: x.g.id,
+      note: Math.max(12, Math.min(107, 60 + Math.round(12 * Math.log2(x.speed / x.g.base)))), cut: x.len < x.g.len - (x.g.runs.some(y => y.held) ? 0.02 * x.speed : x.g.len * 0.05) }));
+    return { sounds: kept, events, lost: list.length - kept.length, word };
+  }
+
+  // Some tunes chain very short pieces without a break (a whole guitar riff made of 16 ms snippets). They do not
+  // fit on tracker rows one by one, so pieces that keep coming in the same order become one sound: the most
+  // frequent neighbours are joined again and again, until few starts are left.
+  function phrases(dg) {
+    const ev = dg.events, by = Object.fromEntries(dg.sounds.map(d => [d.id, d])), MAX = 3;
+    const dur = ev.map((e, i) => Math.min(i + 1 < ev.length ? ev[i + 1].t - e.t : e.end - e.t, e.end - e.t + 0.25));
+    const cl = []; let last = -1;                          // lengths that differ by the player's jitter count as equal
+    for (const d of [...dur].sort((a, b) => a - b)) { if (d - last > 0.004) cl.push(d); last = d; }
+    const cls = d => { let a = 0, b = cl.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (cl[m] <= d + 1e-9) a = m; else b = m - 1; } return a; };
+    const syms = [], ids = new Map();
+    let seq = ev.map((e, i) => {
+      const key = e.id + ':' + e.note + ':' + cls(dur[i]);
+      if (!ids.has(key)) { ids.set(key, syms.length); syms.push({ d: dur[i] }); }
+      return { s: ids.get(key), i, n: 1 };
+    });
+    const joined = k => k + 1 < seq.length && seq[k + 1].i === seq[k].i + seq[k].n && ev[seq[k + 1].i].t - ev[seq[k + 1].i - 1].t <= dur[seq[k + 1].i - 1] + 0.002;
+    let best = null;
+    for (let step = 0; step < 4000; step++) {
+      const distinct = new Set(seq.map(x => x.s)).size;
+      const score = distinct <= DIGI_IDS.length ? seq.length : 1e6 + distinct;
+      if (!best || score <= best.score) best = { score, seq };
+      const cnt = new Map();
+      let prev = -1, prevK = -9;
+      for (let k = 0; k + 1 < seq.length; k++) {
+        if (!joined(k) || syms[seq[k].s].d + syms[seq[k + 1].s].d > MAX) continue;
+        const key = seq[k].s * 65536 + seq[k + 1].s;
+        if (key === prev && prevK === k - 1) { prev = -1; continue; }
+        prev = key; prevK = k; cnt.set(key, (cnt.get(key) || 0) + 1);
+      }
+      let top = 0, key = -1; for (const [a, n] of cnt) if (n > top) { top = n; key = a; }
+      if (top < 2) break;
+      const A = Math.floor(key / 65536), B = key % 65536, id = syms.length, out = [];
+      syms.push({ d: syms[A].d + syms[B].d });
+      for (let k = 0; k < seq.length; k++)
+        if (seq[k].s === A && k + 1 < seq.length && seq[k + 1].s === B && joined(k)) { out.push({ s: id, i: seq[k].i, n: seq[k].n + seq[k + 1].n }); k++; }
+        else out.push(seq[k]);
+      seq = out;
+    }
+    // the whole sample track written out at one rate, so any stretch of it can become a sound
+    const rates = new Map(); for (const e of ev) { const r = by[e.id].rate; rates.set(r, (rates.get(r) || 0) + e.end - e.t); }
+    let rate = [...rates.entries()].sort((a, b) => b[1] - a[1])[0][0] * 2;
+    while (rate > 8000) rate /= 2;
+    rate = Math.round(rate);
+    const track = new Uint8Array(Math.ceil((ev[ev.length - 1].end + 1) * rate)).fill(8);
+    ev.forEach((e, i) => {
+      const d = by[e.id], inc = d.rate * 2 ** ((e.note - 60) / 12) / rate, from = Math.round(e.t * rate), len = (e.end - e.t) * rate + 2;
+      const stop = i + 1 < ev.length ? Math.round(ev[i + 1].t * rate) : track.length;
+      let hold = 8;
+      for (let k = from; k < stop; k++) { const p = Math.floor((k - from) * inc); if (p < d.samples.length && k - from < len) hold = d.samples[p]; track[k] = hold; }
+    });
+    const cut = (a, b) => { const s = Array.from(track.subarray(Math.max(0, Math.round(a * rate)), Math.round(b * rate))); while (s.length > 64 && s[s.length - 1] === s[s.length - 2]) s.pop(); return s; };
+    const name = j => dg.word.slice(0, 6) + ' ' + (j + 1);
+
+    const use = new Map(); for (const x of best.seq) { if (!use.has(x.s)) use.set(x.s, []); use.get(x.s).push(x); }
+    // does the track repeat as a whole? Then rows are fitted into the repeat, and the track is cut on the rows
+    const reps = [...use.entries()].filter(([, l]) => l.length >= 3 && syms[l[0].s].d > 0.4).map(([s, l]) => {
+      const p = (ev[l[l.length - 1].i].t - ev[l[0].i].t) / (l.length - 1);
+      return { p, t: ev[l[0].i].t, w: l.length * syms[s].d, even: l.every((x, k) => Math.abs(ev[x.i].t - ev[l[0].i].t - k * p) < 0.02) };
+    }).sort((a, b) => a.t - b.t);
+    const even = reps.filter(r => r.even), P = even.length ? even.reduce((a, r) => a + r.p, 0) / even.length : 0;
+    const total = ev[ev.length - 1].end - ev[0].t;
+    if (P > 2 && even.every(r => Math.abs(r.p - P) < 0.01) && even.reduce((a, r) => a + r.w, 0) > total * 0.6) {
+      let n = 1; while (P / (64 * n) > 0.085) n++;
+      const row = P / (64 * n), start = even[0].t, part = row * 32, sounds = [], events = [];
+      const sig = c => { const a = start + c * part, b = a + part; return ev.filter(e => e.end > a + 0.004 && e.t < b - 0.004).map(e => [e.id + e.note, Math.max(0, e.t - a)]); };
+      const same = (x, y) => x.length === y.length && x.every((e, i) => e[0] === y[i][0] && Math.abs(e[1] - y[i][1]) < 0.012);
+      for (let c = Math.floor((ev[0].t - start) / part); start + c * part < ev[ev.length - 1].end; c++) {
+        const g = sig(c); if (!g.length) continue;
+        let a = start + c * part; const b = a + part;
+        if (a < 0) a = 0;
+        let x = sounds.find(q => same(q.sig, g));
+        if (!x) { if (sounds.length === DIGI_IDS.length) continue; x = { id: DIGI_IDS[sounds.length], name: name(sounds.length), rate, samples: cut(a, b), sig: g, runs: [] }; sounds.push(x); }
+        x.runs.push(c); events.push({ t: a, end: b, id: x.id, note: 60, cut: false });
+      }
+      return { sounds, events, lost: 0, word: dg.word, phrases: true, row, start };
+    }
+    const kept = [...use.values()].sort((a, b) => b.length * syms[b[0].s].d - a.length * syms[a[0].s].d).slice(0, DIGI_IDS.length).sort((a, b) => a[0].i - b[0].i);
+    const sounds = [], events = [];
+    kept.forEach((l, j) => {
+      const x = l[0], z = x.i + x.n - 1, len = ev[z].t + dur[z] - ev[x.i].t, id = DIGI_IDS[j];
+      sounds.push({ id, name: name(j), rate, samples: cut(ev[x.i].t, ev[x.i].t + len), runs: l });
+      for (const y of l) events.push({ t: ev[y.i].t, end: ev[y.i].t + len, id, note: 60, cut: false });
+    });
+    events.sort((a, b) => a.t - b.t);
+    return { sounds, events, lost: use.size - kept.length, word: dg.word, phrases: true };
+  }
+  // how many would not find a row of their own
+  const crowded = (ev, rowSec) => { let n = 0, last = -1; for (const e of ev) { const r = Math.round(e.t / rowSec); if (r === last) n++; last = r; } return ev.length ? n / ev.length : 0; };
+
   // the whole conversion. o: { rpb, speed (frames/row, 0 = auto), offset, loopDetect, fromBar, toBar, title, chip, noteOffs, voiceOn:[1,1,1] }
   function analyse(info) {
-    const { frames: fr, dt, multi } = frames(info);
+    const { frames: fr, dt, multi, at } = frames(info);
     const vn = notes(fr, info.clock, multi);
     const all = [].concat(...vn);
     for (const n of all) describe(n);
     const ins = instruments(all);
     const sp = suggestSpeed(vn, dt);
-    return { info, fr, dt, multi, vn, ins, sp };
+    let dg = digis(info);
+    if (crowded(dg.events, sp.s * dt) > 0.12) {
+      dg = phrases(dg);
+      if (dg.row && sp.fit < 0.65) {                       // the notes show no beat: the repeat of the digis sets the rows
+        sp.s = dg.row / dt; sp.off = ((at(dg.start) % sp.s) + sp.s) % sp.s; sp.steady = true;
+      }
+    }
+    for (const e of dg.events) { e.f0 = at(e.t); e.f1 = at(e.end); }
+    return { info, fr, dt, multi, vn, ins, sp, dg };
   }
 
   function convert(an, o) {
@@ -1167,13 +1395,18 @@ const SIDCONV = (() => {
     an.vn.forEach((list, v) => list.forEach((n, i) => all.push({ n, v, i })));
     all.sort((x, y) => x.n.start - y.n.start || x.v - y.v);
     let phase = off, onGrid = 0, lastRowN = -1, miss = 0;
+    // a first note just before the grid's start is row 0: without this everything after it came one row early
+    if (!an.sp.steady && all.length) while (Math.round((all[0].n.start - phase) / s) < 0) phase -= s;
+    const phases = [[-1e9, phase]];
     for (const x of all) {
       const f = x.n.start;
       const r = Math.max(lastRowN >= 0 ? lastRowN : 0, Math.round((f - phase) / s));
       const e = f - (phase + r * s);
       if (Math.abs(e) <= s * 0.25) { onGrid++; miss = 0; } else miss++;
-      if (Math.abs(e) <= s * 0.2) phase += e * 0.35;
+      if (an.sp.steady) ;
+      else if (Math.abs(e) <= s * 0.2) phase += e * 0.35;
       else if (miss >= 6) { phase += e; miss = 0; }      // lost the beat (tempo change): lock on again
+      phases.push([f, phase]);
       x.n.row = r;
       x.n.endRow = r + Math.max(1, Math.round((x.n.end - x.n.start) / s));
       lastRowN = r;
@@ -1181,8 +1414,15 @@ const SIDCONV = (() => {
     const fit = all.length ? onGrid / all.length : 1;
     let lastRow = 0;
     for (const x of all) lastRow = Math.max(lastRow, x.n.endRow);
+    const useDigi = an.dg.events.length > 0 && !(o.voiceOn && o.voiceOn[3] === 0);
+    let pk = 0;
+    for (const e of an.dg.events) {
+      while (pk + 1 < phases.length && phases[pk + 1][0] <= e.f0 + s / 2) pk++;
+      e.row = Math.max(0, Math.round((e.f0 - phases[pk][1]) / s)); e.endRow = Math.max(e.row + 1, Math.round((e.f1 - phases[pk][1]) / s));
+      if (useDigi) lastRow = Math.max(lastRow, e.endRow);
+    }
     let rows = lastRow + 1;
-    const grid = [0, 1, 2].map(() => new Array(rows).fill(null));
+    const grid = [0, 1, 2, 3].map(() => new Array(rows).fill(null));
     let lost = 0;
     an.vn.forEach((list, v) => {
       if (o.voiceOn && !o.voiceOn[v]) return;
@@ -1196,6 +1436,25 @@ const SIDCONV = (() => {
         if (o.noteOffs && n.end < (next ? next.start : Infinity) && er > r && er < rows && (!next || next.row > er) && !g[er]) g[er] = { note: '===', ins: '.' };
       });
     });
+    if (useDigi) {
+      const ev = an.dg.events, at = new Map();
+      let dropped = 0;
+      ev.forEach((e, i) => {                              // several in one row: the one heard longest
+        e.heard = Math.min(e.end, i + 1 < ev.length ? ev[i + 1].t : Infinity) - e.t;
+        const x = at.get(e.row);
+        if (x) dropped++;
+        if (!x || e.heard > x.heard) at.set(e.row, e);
+      });
+      const list = [...at.values()].sort((a, b) => a.row - b.row);
+      list.forEach((e, i) => {
+        grid[3][e.row] = { note: WC.noteName(e.note), ins: e.id };
+        const next = i + 1 < list.length ? list[i + 1].row : Infinity;
+        if (e.cut && e.endRow < next && e.endRow < rows) grid[3][e.endRow] = { note: '===', ins: '.' };
+      });
+      if (dropped) warn.push(dropped + ' of ' + ev.length + ' digis shared a row with another one and were left out.');
+      if (an.dg.phrases) warn.push('The tune chains its digis very fast. Pieces that repeat were joined into longer sounds.');
+      if (an.dg.lost) warn.push(`${an.dg.lost} rarely used digis were left out (27 fit).`);
+    }
     if (lost) warn.push(lost + ' notes shared a row with another note and were left out (grid too coarse?).');
 
     // cut to the bar range, then find the loop
@@ -1230,17 +1489,19 @@ const SIDCONV = (() => {
     const rowSec = s * an.dt;
     const bpm = 60 / (rowSec * rpb);
     const inf = an.info;
+    const usedD = new Set(cut[3].filter(c => c && c.note !== '===').map(c => c.ins));
+    const digiOut = an.dg.sounds.filter(d => usedD.has(d.id));
     const out = WC.assemble(cut, nPat, {
-      rpb, loop, chip: o.chip, title: o.title, insLines: an.ins.kept.map(insLine), insComment: 'measured from the SID tune', bpm, source: 'SID',
+      digis: digiOut, rpb, loop, chip: o.chip, title: o.title, insLines: an.ins.kept.map(insLine), insComment: 'measured from the SID tune', bpm, source: 'SID',
       comments: [`${inf.name} / ${inf.author}${inf.released ? ' (' + inf.released + ')' : ''}, subtune ${inf.subtune} of ${inf.songs}`,
-        `${+(1 / an.dt).toFixed(2)} player frames per second, ${s} frames per row`],
+        `${+(1 / an.dt).toFixed(2)} player frames per second, ${+s.toFixed(3)} frames per row`],
     });
     if (an.multi) warn.push('The player runs more than 50 times a second (multispeed). Fast effects are lost.');
     if (an.ins.merged) warn.push(`Found ${an.ins.kept.length + an.ins.merged} different sounds. The tracker has 35 instruments, so the ${an.ins.merged} rarest use the closest match (${Math.max(1, Math.round(an.ins.share * 100))} % of the notes).`);
     if (fit < 0.9) warn.push(`Only ${Math.round(fit * 100)} % of the notes are on the grid. The tune probably changes speed.`);
     if (inf.warn.length) warn.push(...inf.warn);
     if (loopNote) warn.push(loopNote);
-    return Object.assign(out, { warn, grid: cut, rows: nPat * 64, speed: s, offset: off, fit });
+    return Object.assign(out, { warn, grid: cut, rows: nPat * 64, speed: s, offset: off, fit, digis: digiOut });
   }
 
   return { analyse, convert, table, WAVES };
@@ -1253,7 +1514,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const INS_OPTS = ['GM','.','1','2','3','4','5','6','7','8','9','A','B','C','D','E','F'];
 let midi = null, srcs = [], set = {}, grids = {}, res = null, view = 0, fileName = '', rawB64 = null;
-let mode = 'midi', sidRaw = null, sidHdr = null, sidAn = null, sidSub = 1, sidSecs = 240, spdOver = 0, voiceOn = [1, 1, 1], sidKinds = {};
+let mode = 'midi', sidRaw = null, sidHdr = null, sidAn = null, sidSub = 1, sidSecs = 240, spdOver = 0, voiceOn = [1, 1, 1, 1], sidKinds = {};
 
 // ---------- demo song (own little tune, built in code)
 function demoMidi() {
@@ -1389,13 +1650,13 @@ function drawTabs() {
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; view = +b.dataset.k; drawTabs(); drawGrid(); });
 const hex = n => n.toString(16).toUpperCase().padStart(2, '0');
 function drawGrid() {
-  const rpb = +$('rpb').value, base = view * 64, rpbar = rpb * 4;
-  let h = '<table><thead><tr><td>Row</td><td>Voice 1</td><td>Voice 2</td><td>Voice 3</td></tr></thead><tbody>';
+  const rpb = +$('rpb').value, base = view * 64, rpbar = rpb * 4, dg = !!(res.digis && res.digis.length);
+  let h = '<table><thead><tr><td>Row</td><td>Voice 1</td><td>Voice 2</td><td>Voice 3</td>' + (dg ? '<td>Digi</td>' : '') + '</tr></thead><tbody>';
   for (let r = 0; r < 64; r++) {
     h += `<tr id="r${r}" class="${r % rpb ? '' : 'beat'}${r % rpbar || !r ? '' : ' bar'}"><td class="rn">${hex(r)}</td>`;
-    for (let v = 0; v < 3; v++) {
+    for (let v = 0; v < (dg ? 4 : 3); v++) {
       const c = res.grid[v][base + r];
-      h += '<td class="v">' + (!c ? '--- .' : c.note === '===' ? '<span class="o">===</span> .' : `<span class="n">${c.note}</span> <span class="i">${c.ins}</span>`) + '</td>';
+      h += '<td class="v">' + (!c ? '--- .' : c.note === '===' ? '<span class="o">===</span> .' : `<span class="n">${c.note}</span> <span class="${v === 3 ? 'd' : 'i'}">${c.ins}</span>`) + '</td>';
     }
     h += '</tr>';
   }
@@ -1407,7 +1668,7 @@ function useSid(u8, name) {
   try { sidHdr = SIDEMU.parseHeader(u8); }
   catch (e) { $('note').style.color = 'var(--red)'; $('note').textContent = e.message; return; }
   mode = 'sid'; document.body.classList.add('sid');
-  sidRaw = u8; fileName = name; sidSub = sidHdr.start; spdOver = 0; voiceOn = [1, 1, 1]; view = 0;
+  sidRaw = u8; fileName = name; sidSub = sidHdr.start; spdOver = 0; voiceOn = [1, 1, 1, 1]; view = 0;
   const model = (sidHdr.flags >> 4) & 3;
   $('chip').value = model === 2 ? '8580' : '6581';
   $('name').value = cleanName(sidHdr.name || name.replace(/\.sid$/i, ''));
@@ -1430,6 +1691,7 @@ function playSid() {
       $('srcs').innerHTML = '<p class="muted"></p>'; $('srcs').firstChild.textContent = 'This SID could not be played: ' + e.message;
       return;
     }
+    if (sidAn.sp.steady) $('rpb').value = 60 / (sidAn.sp.s * sidAn.dt * 4) > 160 ? 8 : 4;
     drawSid(); run();
   }, 40);
 }
@@ -1437,6 +1699,7 @@ function kindOfTable(st) {
   const tonal = st.find(x => x.w && x.w !== 4);
   if (!tonal) return st.length > 2 ? 'snare' : 'hat';
   if (st[0].w === 4 && st.some(x => x.w === 1 || x.w === 3) && st.length > 2 && st[st.length - 1].o < st[1].o) return 'kick';
+  if (st.length > 3 && st.filter(x => x.w === 4).length > 1) return 'snare';
   return { 1: 'triangle', 2: 'sawtooth', 5: 'sawtooth' }[tonal.w] || 'square';
 }
 function drawSid() {
@@ -1447,18 +1710,21 @@ function drawSid() {
     const tb = t.steps.slice(0, 8).map(x => (x.w ? SIDCONV.WAVES[x.w] : '...') + (x.o >= 0 ? '+' : '') + x.o).join(' ') + (t.steps.length > 8 ? ' …' : '');
     return `<div><span class="i">${g.id}</span> <span class="c">${String(g.notes.length).padStart(4)}×  ADSR ${h(r.ad >> 4)}${h(r.ad & 15)}${h(r.sr >> 4)}${h(r.sr & 15)}${r.filter ? '  ' + ['', 'LP', 'BP', 'HP'][r.filter] : ''}${r.ring ? ' RING' : ''}${r.sync ? ' SYNC' : ''}</span>  ${esc(tb)}${t.loop >= 0 ? ' ↺' : ''}</div>`;
   }).join('');
-  const counts = sidAn.vn.map(v => v.length);
+  const counts = sidAn.vn.map(v => v.length), dgs = sidAn.dg.sounds;
+  if (dgs.length) counts.push('digis ' + sidAn.dg.events.length);
+  const digiList = dgs.map(d => `<div><span class="i" style="color:#ffa040">${d.id}</span> <span class="c">${String(d.runs.length).padStart(4)}×  ${(d.samples.length / d.rate).toFixed(2)} s  ${d.rate} Hz</span></div>`).join('');
   $('srcs').innerHTML = `<div class="sidinfo"><b></b><span class="muted"></span></div>
     <div class="sidrow">
       <label>Tune<select id="sub">${subs}</select></label>
       <label>Seconds to read<input id="secs" type="number" min="10" max="600" step="10" value="${sidSecs}" inputmode="numeric"></label>
-      <label>Frames per row<input id="spd" type="number" min="1" max="32" step="0.01" value="${spdOver || sp.s}" inputmode="decimal"></label>
+      <label>Frames per row<input id="spd" type="number" min="1" max="32" step="any" value="${+(spdOver || sp.s).toFixed(2)}" inputmode="decimal"></label>
     </div>
     <div class="muted">Voices to use (notes in the tune: ${counts.join(' · ')})</div>
-    <div class="vt" role="group" aria-label="Voices">${[0, 1, 2].map(v => `<button type="button" data-voice="${v}" aria-pressed="${!!voiceOn[v]}">Voice ${v + 1}</button>`).join('')}</div>
+    <div class="vt" role="group" aria-label="Voices">${[0, 1, 2].map(v => `<button type="button" data-voice="${v}" aria-pressed="${!!voiceOn[v]}">Voice ${v + 1}</button>`).join('')}${dgs.length ? `<button type="button" data-voice="3" aria-pressed="${voiceOn[3] !== 0}">Digis</button>` : ''}</div>
     <div class="muted" style="margin-bottom:6px">Measured instruments (number, how often, envelope, table)</div>
     <div class="inslist">${ins || '<span class="c">none</span>'}</div>
-    <p class="muted" style="margin:10px 0 0">Detected: ${sp.s} frames per row at ${(1 / sidAn.dt).toFixed(2)} player calls per second${sidAn.multi ? ' (multispeed)' : ''}. The BPM shown is for the chosen rows per beat.</p>`;
+    ${digiList ? `<div class="muted" style="margin:10px 0 6px">Digis: samples found in the tune, for the DIGI column (WaveChip64 2.8 or later)</div><div class="inslist">${digiList}</div>` : ''}
+    <p class="muted" style="margin:10px 0 0">Detected: ${+sp.s.toFixed(2)} frames per row at ${(1 / sidAn.dt).toFixed(2)} player calls per second${sidAn.multi ? ' (multispeed)' : ''}. The BPM shown is for the chosen rows per beat.</p>`;
   const info = $('srcs').querySelector('.sidinfo');
   info.firstElementChild.textContent = inf.name || fileName;
   info.lastElementChild.textContent = [inf.author, inf.released].filter(Boolean).join(' · ') + ' · ' + (inf.rsid ? 'RSID' : 'PSID') + (inf.ntsc ? ' · NTSC' : ' · PAL');
@@ -1468,11 +1734,11 @@ $('srcs').addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'sub') { sidSub = +t.value; spdOver = 0; view = 0; playSid(); }
   else if (t.id === 'secs') { sidSecs = Math.min(600, Math.max(10, +t.value || 180)); playSid(); }
-  else if (t.id === 'spd') { const v = +t.value; spdOver = v > 0 && Math.abs(v - sidAn.sp.s) > 1e-6 ? v : 0; run(); }
+  else if (t.id === 'spd') { const v = +t.value; spdOver = v > 0 && Math.abs(v - sidAn.sp.s) > 0.006 ? v : 0; run(); }
 });
 $('srcs').addEventListener('click', e => {
   const b = e.target.closest('button[data-voice]'); if (!b || mode !== 'sid') return;
-  const v = +b.dataset.voice; voiceOn[v] = voiceOn[v] ? 0 : 1; b.setAttribute('aria-pressed', !!voiceOn[v]); run();
+  const v = +b.dataset.voice; voiceOn[v] = voiceOn[v] !== 0 ? 0 : 1; b.setAttribute('aria-pressed', !!voiceOn[v]); run();
 });
 function sidOpts() {
   return { rpb: +$('rpb').value || 4, speed: spdOver, offset: sidAn.sp.off, loopDetect: $('loopauto').checked, loop: +$('loop').value || 0,
@@ -1575,6 +1841,20 @@ function render(startPos, total, rowT) {
         out[i] += y * amp * 0.3;
       }
     }
+  }
+  if (res.digis && res.digis.length) {                    // the DIGI column: one sample at a time
+    const by = Object.fromEntries(res.digis.map(d => [d.id, d]));
+    let d = null, p = 0, inc = 0, i0 = 0;
+    const play = end => { if (d) for (let i = i0; i < end && i < n && p < d.samples.length; i++, p += inc) out[i] += (d.samples[p | 0] - d.mean) / 8 * 0.28; };
+    for (const x of res.digis) x.mean = x.samples.reduce((a, b) => a + b, 0) / x.samples.length;
+    for (let i = 0; i < total; i++) {
+      const c = res.grid[3][(startPos + Math.floor(i / 64)) * 64 + (i % 64)];
+      if (!c) continue;
+      const at = Math.round((lead + i * rowT) * sr);
+      play(at); i0 = at; p = 0;
+      d = c.note === '===' ? null : by[c.ins]; if (d) inc = d.rate * 2 ** ((midiOf(c.note) - 60) / 12) / sr;
+    }
+    play(n);
   }
   return Promise.resolve({ blob: wavBlob(out, sr), lead });
 }

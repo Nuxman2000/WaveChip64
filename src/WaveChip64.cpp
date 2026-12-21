@@ -49,6 +49,11 @@
 // loop position ("Pattern", "Song", "Pos Pattern", appended last). With Song on
 // the song position picks the pattern; saved in the project ("WSNG" block after
 // the instruments) and in song files.
+// 2.7: the tempo a song was made for ("bpm" in the file, "WTMP" block in the project) is shown in
+// the title bar; its frame compares it with the MPC's tempo. A plugin cannot set that tempo.
+// 2.8: the DIGI column (digi.h): a fourth tracker column plays 4 bit samples at about 8 kHz, one at a
+// time, as the volume register of the chip did. It is mixed after the filter, before lo-fi and echo.
+// Its cells and the player's own sounds are saved in the project ("WDIG" block) and in song files.
 // 2.2: instruments (INSTR page, instrument.h). A cell can name an instrument
 // 1..F (2.5: 1..9, A..Z); its note then ignores the preset and plays the instrument's own
 // envelope, filter, pulse width, ring/sync and wave table (waveform + pitch
@@ -381,6 +386,8 @@ struct Voice
     float    glideNote = 60.0f;          // pitch that slides towards note (Glide)
     bool     rhClosed = false;           // released by the rhythm gate (fast release)
     float    panL = 0.7071f, panR = 0.7071f;
+    int      mixCol = -1;   // 2.8: tracker column whose mixer volume applies (-1 = played live)
+    bool     recPrev = false;   // 2.9: a key heard with the current instrument while entering notes
     int      panSlot = 0;   // 2.4.10: place in the stereo picture (0 = centre), see startVoice
     float    plopX = 0.0f, plopY = 0.0f;    // 1.8.1: 6581 envelope plop (high-passed DC step)
     ChipEnvelope env;
@@ -571,12 +578,12 @@ public:
         // are kept out of automation so the MPC never records cursor moves or cell edits.
         {
             auto noAuto = [this](mpc::Param p) { p.automatable = false; addParam(p); };
-            addParam(rastParam("trkon", "Tracker", { "Off", "On" }, 0));
+            addParam(rastParam("trkon", "Tracker", { "Off", "On" }, kRastSteps - 1));   // 2.8.1: On from the start
             noAuto(rastParam("trkrec", "Track Rec", { "Off", "On" }, 0));
             addParam(mpc::choiceParam("trkspeed", "Rows/Beat", { "2", "3", "4", "6", "8" }, 2));
             noAuto(mpc::intParam("trkstep", "Edit Step", 0, 8, 1));
             noAuto(mpc::intParam("trkrow", "Edit Row", 0, trk::kRows - 1, 0));
-            noAuto(rastParam("trkvoice", "Edit Voice", { "1", "2", "3" }, 0));
+            noAuto(rastParam("trkvoice", "Edit Voice", { "1", "2", "3", "Digi" }, 0));
             std::vector<std::string> notes = { "---", "===" };
             static const char* const names[12] = { "C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-" };
             for (int k = 0; k < trk::kNumPitches; ++k)
@@ -771,7 +778,9 @@ public:
             // the plugin sets Ask, the skin's YES and NO buttons set Yes / Off themselves (so the question
             // hides at once); "Tap Load Yes" / "Tap Load No" are unused
             {
-                mpc::Param p = mpc::choiceParam("loadask", "Load Ask", { "Off", "Ask", "Yes" }, 0);
+                mpc::Param p = mpc::choiceParam("loadask", "Load Ask", { "Off", "Ask", "Yes", "Ask Pattern", "Insert" }, 0);
+                // 2.8.2: a pattern file on top of a song: "Ask Pattern" shows NEW (= Yes: everything else goes),
+                // INSERT (into the pattern shown, the song stays) and NO
                 p.automatable = false;
                 loadAskIdx_ = addParam(p);
                 loadTog0_ = ui("loadyes", "Tap Load Yes", 0, 1);
@@ -786,12 +795,12 @@ public:
                 p.automatable = false;
                 addParam(p);   // unused since 2.4.7 (Row Look); parameter order is permanent
             }
-            // 2.4.7 display only: the background of each of the 16 rows: cursor (0 none, 1..3 = voice)
-            // + 4 while the row plays. Before, every cell picture carried these looks itself.
+            // 2.4.7 display only: the background of each of the 16 rows: cursor (0 none, 1..3 = voice, 4 = DIGI since 2.8)
+            // + 5 while the row plays. Before, every cell picture carried these looks itself.
             for (int k = 0; k < trk::kViewRows; ++k)
             {
                 const std::string n = std::to_string(k + 1);
-                const int i = ui(("trkrowlook" + n).c_str(), ("Row Look " + n).c_str(), 0, 7);
+                const int i = ui(("trkrowlook" + n).c_str(), ("Row Look " + n).c_str(), 0, 9);
                 if (k == 0) rowLook0_ = i;
             }
             // 2.4.9 display only: the selected file's name as 2 lines of 15 letters (kFileGlyphs). The MPC
@@ -835,7 +844,96 @@ public:
                 p.automatable = false;
                 delAskIdx_ = addParam(p);
             }
+            // 2.7 display only: the song's tempo, 6 pictures (0 blank, 1..10 digits 0..9, 11 point, 12 dash)
+            // and the frame: 0 grey (no tempo known), 1 green (exact), 2 yellow (close), 3 red (off),
+            // 4 dark red (3 blinks to it)
+            bpmLookIdx_ = ui("bpmlook", "Bpm Look", 0, 4);
+            for (int k = 0; k < kBpmChars; ++k)
+            {
+                const std::string n = std::to_string(k + 1);
+                const int i = ui(("bpmch" + n).c_str(), ("Bpm Char " + n).c_str(), 0, 12);
+                if (k == 0) bpmChar0_ = i;
+            }
+            // 2.7.1 display only: the frame of BARS, the same looks: the length of the MPC's sequence against
+            // what the song needs (seqTick, barsLook)
+            barsLookIdx_ = ui("barslook", "Bars Look", 0, 4);
+            // 2.8: the DIGI column. Display only: the 16 shown cells in five pictures each (note, number,
+            // effect, two value digits); touch toggles of the cells and of their numbers
+            {
+                const char* id[7]  = { "trkdn", "trkdi", "trkdf", "trkdh", "trkdl", "trkdt", "trkdj" };
+                const char* nm[7]  = { "Digi N", "Digi I", "Digi F", "Digi H", "Digi L", "Tap D", "Tap DI" };
+                const int   top[7] = { trk::kNumNotes - 1, trk::kNumDigis - 1, trk::kNumFx - 1, 16, 16, 1, 1 };
+                for (int part = 0; part < 7; ++part)
+                    for (int k = 0; k < trk::kViewRows; ++k)
+                    {
+                        const std::string n = std::to_string(k + 1);
+                        const int i = ui((id[part] + n).c_str(), (nm[part] + n).c_str(), 0, top[part]);
+                        if (k == 0) digi0_[part] = i;
+                    }
+            }
+            // the sound new notes get (the arrows at INSTRUMENT while the cursor is in DIGI), and its box
+            // there: shown or not, its number and the first 8 letters of its name
+            curDigiIdx_ = ui("trkcurdigi", "Cur Digi", 0, trk::kNumDigis - 1);
+            digiBoxIdx_ = ui("trkdigibox", "Digi Box", 0, 1);
+            for (int k = 0; k <= kDigiChars; ++k)
+            {
+                const std::string n = std::to_string(k);
+                const int i = ui(("trkdigich" + n).c_str(), ("Digi Char " + n).c_str(), 0, kNumFileGlyphs - 1);
+                if (k == 0) digiChar0_ = i;
+            }
+            // 2.8 mixer: shown in place of the four editing knobs (a tap on a column head flips it), and the
+            // volume of each tracker column in % (100 = as before). Keys played live are not touched.
+            {
+                mpc::Param p = mpc::choiceParam("trkmixer", "Mixer", { "Off", "On" }, 0);
+                p.automatable = false;
+                mixerIdx_ = addParam(p);
+            }
+            mix0_ = addParam(mpc::intParam("mixv1", "Vol Voice 1", 0, 100, 100));
+            addParam(mpc::intParam("mixv2", "Vol Voice 2", 0, 100, 100));
+            addParam(mpc::intParam("mixv3", "Vol Voice 3", 0, 100, 100));
+            addParam(mpc::intParam("mixdigi", "Vol Digi", 0, 100, 100));
+            // 2.9: DEL beside SAVE deletes the chosen file, if it is one of the player's own, after a question
+            // ("File Del Ask" Off / Ask / Yes like "Del Ask"); "File Own" greys DEL out for the shipped files
+            {
+                mpc::Param p = mpc::intParam("tapfiledel", "Tap File Del", 0, 1, 0);
+                p.automatable = false;
+                fileDelIdx_ = addParam(p);
+                mpc::Param q = mpc::choiceParam("filedelask", "File Del Ask", { "Off", "Ask", "Yes" }, 0);
+                q.automatable = false;
+                fileDelAskIdx_ = addParam(q);
+                mpc::Param o = mpc::choiceParam("fileown", "File Own", { "No", "Yes" }, 0);
+                o.automatable = false;
+                fileOwnIdx_ = addParam(o);
+            }
+            // 2.9: UNDO beside CLR (a press flips "Tap Undo"; "Undo Avail" greys it out when there is nothing
+            // to take back), and REC as one button: a press flips "Tap Rec", the plugin switches Track Rec
+            {
+                mpc::Param u = mpc::intParam("tapundo", "Tap Undo", 0, 1, 0);
+                u.automatable = false;
+                tapUndoIdx_ = addParam(u);
+                mpc::Param v = mpc::choiceParam("undoavail", "Undo Avail", { "No", "Yes" }, 0);
+                v.automatable = false;
+                undoAvailIdx_ = addParam(v);
+                mpc::Param r = mpc::intParam("taprec", "Tap Rec", 0, 1, 0);
+                r.automatable = false;
+                tapRecIdx_ = addParam(r);
+            }
+            // 2.9: CLR tapped twice quickly asks "CLEAR THE GRID?": PATTERN (2) clears the pattern shown,
+            // SONG (3) all patterns and the order list, NO sets Off. The plugin sets Ask; the box shows
+            // the pattern shown ("Clear Pat", 0 = PAT 01) and how many patterns hold notes ("Clear Used").
+            {
+                mpc::Param q = mpc::choiceParam("clearask", "Clear Ask", { "Off", "Ask", "Pattern", "Song" }, 0);
+                q.automatable = false;
+                clearAskIdx_ = addParam(q);
+                mpc::Param p = mpc::intParam("clearpat", "Clear Pat", 0, trk::kSlots - 1, 0);
+                p.automatable = false;
+                clearPatIdx_ = addParam(p);
+                mpc::Param u = mpc::intParam("clearused", "Clear Used", 0, trk::kSlots, 0);
+                u.automatable = false;
+                clearUsedIdx_ = addParam(u);
+            }
         }
+        clearSnap_.reset(new trk::SongData());   // 2.9: what UNDO brings back after CLEAR PATTERN / SONG
         for (int i = 0; i < kNumDrumDefs; ++i) drumMove_[i] = (uint8_t)drumMoveFor(kDrumBank[i].name);
 
         // Built-in programs (2.4.2: sorted by type, the same order and folders as the preset files;
@@ -1190,7 +1288,7 @@ public:
                                    {kFilterMode, 1}, {kKeyTrack, 0}, {kVelocity, 40}, {kWidth, 30}, {kCrush, 20},
                                    {kDecimate, 10}, {kCutoff, 5000}, {kResonance, 30} });
 
-        files_.start(&pattern_, &bank_);   // 2.1: finds the pattern files, then waits for LOAD / SAVE
+        files_.start(&pattern_, &bank_, &digis_);   // 2.1: finds the pattern files, then waits for LOAD / SAVE
     }
 
     void prepare(double sampleRate, int maxBlockSize) override
@@ -1210,9 +1308,22 @@ public:
 
     void reset() override
     {
+        // 2.8: the mixer belongs to the song: presets and programs (a state without tracker data) leave it alone
+        const bool mixLoaded = mixFromState_.exchange(false, std::memory_order_acq_rel);
+        for (int k = 0; k < trk::kCols; ++k)
+        {
+            if (!mixLoaded) setShown(mix0_ + k, mixKeep_[k]);
+            mixKeep_[k] = getInt(mix0_ + k);
+            colGain_[k] = (float)mixKeep_[k] * 0.01f;
+        }
+        // 2.8.1: so does the Tracker switch: a preset must not silence the song (nor start it)
+        if (!trkStagePending_.load(std::memory_order_acquire) && rast(kTrkOn, 2) != trkKeep_) setShown(kTrkOn, trkKeep_ != 0 ? kRastSteps - 1 : 0);
+        trkKeep_ = rast(kTrkOn, 2);
+        // 2.8.3: and the chosen pattern file (a project with tracker data names its own, see trkFileSync)
+        if (!trkStagePending_.load(std::memory_order_acquire) && uiFile_ >= 0 && getInt(kTrkFile) != uiFile_) setShown(kTrkFile, uiFile_);
         for (Voice& v : voices_)
         {
-            v.gate = false; v.env = ChipEnvelope(); v.envLevel = 0.0f; v.drum = -1;
+            v.gate = false; v.mixCol = -1; v.env = ChipEnvelope(); v.envLevel = 0.0f; v.drum = -1;
             v.acc = v.modAcc = 0; v.lfsr = 0x7FFFF8;
             v.filter.reset();
             v.trk = false; v.trkWave = 0; v.trkPitch = 0.0f; v.trkPw = -1;
@@ -1220,15 +1331,29 @@ public:
         }
         // 2.0 tracker: a loaded pattern comes in here (loadExtraState stages it on the UI thread);
         // the cursor and the editing knobs are taken over from the loaded parameters
-        if (trkStagePending_.exchange(false, std::memory_order_acq_rel)) pattern_.loadSong(trkStage_);   // 2.4: all patterns
+        if (trkStagePending_.exchange(false, std::memory_order_acq_rel)) 
+        {
+            pattern_.loadSong(trkStage_);   // 2.4: all patterns
+            songTempo_.store(trkStageTempo_, std::memory_order_relaxed);   // 2.7
+            clearUndo();                    // 2.9: the old steps belong to another song
+        }
+        undoBase_ = true;                   // 2.9: loaded "Tap Undo" / "Tap Rec" values are no presses
         if (insStagePending_.exchange(false, std::memory_order_acq_rel)) bank_.loadRaw(insStage_);   // 2.2
+        if (fileStagePending_.exchange(false, std::memory_order_acq_rel))   // 2.8.3: find the saved file again
+        {
+            std::memcpy(fileWant_, fileStage_, sizeof(fileWant_));
+            fileWantLeft_ = (int)(kFileWaitSeconds * sr_);
+        }
+        hasMusic_ = !pattern_.blank(); blankRun_ = 0;   // 2.8.1
         insResync_ = true;
         testLeft_ = 0; testLight_ = 0;
         trkStopRuntime();
+        digi_.reset();
         trkResync_ = true;
         togBaseline_ = true;   // 2.1.3: values loaded with a project / program are no presses
         insTogBaseline_ = true;
         fileBaseline_ = true;  //        and a loaded "Pat File" keeps the loaded "File Msg"
+        fileDelBase_ = true;   // 2.9
         trkMidiMoved_ = false;
         numHeld_ = 0; orderCounter_ = 0;
         arpPos_ = 0; arpCounter_ = 0; arpRandom_ = 12345u;
@@ -1281,19 +1406,73 @@ public:
 
     void saveExtraState(std::vector<uint8_t>& out) override
     {
-        if (pattern_.blank() && bank_.isFactory()) return;
+        if (pattern_.blank() && bank_.isFactory())
+        {   // 2.8: nothing in the tracker, but the mixer is set: only a mark that its values are to be loaded
+            for (int k = 0; k < trk::kCols; ++k)
+                if (getInt(mix0_ + k) != 100) { for (char ch : { 'W', 'M', 'I', 'X' }) out.push_back((uint8_t)ch); return; }
+            return;
+        }
         pattern_.save(out); bank_.save(out);
         if (pattern_.isSong()) pattern_.saveSong(out);   // 2.4: patterns 2.. and the order ("WSNG")
+        if (pattern_.hasDigi())   // 2.8: the DIGI column and the sounds of the player it uses ("WDIG")
+        {
+            pattern_.saveDigi(out);
+            digis_.save(out, pattern_.digisUsed());
+        }
+        // 2.8.3: the name of the chosen pattern file: "WFIL" | u8 length | the name (older versions skip it)
+        {
+            const std::string name = files_.nameFor(getInt(kTrkFile));
+            const size_t len = std::min(name.size(), (size_t)trk::FileWorker::kNameLen - 1);
+            if (len > 0 && name[0] != '(')
+            {
+                for (char c : { 'W', 'F', 'I', 'L' }) out.push_back((uint8_t)c);
+                out.push_back((uint8_t)len);
+                out.insert(out.end(), name.begin(), name.begin() + (std::ptrdiff_t)len);
+            }
+        }
+        // 2.7, always the last 7 bytes: "WTMP" | u8 version 1 | u16 tempo in 1/100 BPM (older versions skip it)
+        const int tempo = songTempo_.load(std::memory_order_relaxed);
+        if (tempo > 0)
+        {
+            for (char c : { 'W', 'T', 'M', 'P' }) out.push_back((uint8_t)c);
+            out.push_back(1); out.push_back((uint8_t)tempo); out.push_back((uint8_t)(tempo >> 8));
+        }
     }
     void loadExtraState(const uint8_t* data, size_t size) override
     {
-        if (trk::Pattern::parse(data, size, trkStage_, trkStageEdit_)) trkStagePending_.store(true, std::memory_order_release);
+        if (size == 4 && std::memcmp(data, "WMIX", 4) == 0) { mixFromState_.store(true, std::memory_order_release); return; }   // 2.8
+        size_t snd = 0;
+        if (trk::Pattern::parse(data, size, trkStage_, trkStageEdit_, &snd))
+        {
+            std::vector<trk::DigiDef> digis;   // 2.8
+            if (snd > 0) trk::DigiBank::parse(data + snd, size - snd, digis);
+            digis_.setAll(digis);
+            files_.digisReplaced();
+            const uint8_t* t = data + size - 7;   // parse() has seen at least 7 bytes
+            trkStageTempo_ = std::memcmp(t, "WTMP", 4) == 0 && t[4] == 1 ? t[5] | t[6] << 8 : 0;   // 2.7
+            std::memset(fileStage_, 0, sizeof(fileStage_));   // 2.8.3: the last "WFIL" block names the chosen file
+            for (size_t p = 0; p + 5 <= size; ++p)
+                if (std::memcmp(data + p, "WFIL", 4) == 0 && data[p + 4] > 0 && data[p + 4] < trk::FileWorker::kNameLen && p + 5 + data[p + 4] <= size)
+                {
+                    std::memset(fileStage_, 0, sizeof(fileStage_));
+                    std::memcpy(fileStage_, data + p + 5, data[p + 4]);
+                }
+            fileStagePending_.store(fileStage_[0] != 0, std::memory_order_release);
+            mixFromState_.store(true, std::memory_order_release);   // 2.8
+            trkStagePending_.store(true, std::memory_order_release);
+        }
         // without a "WINS" block (projects from before 2.2): the factory instruments
         if (trk::InsBank::parse(data, size, insStage_)) insStagePending_.store(true, std::memory_order_release);
     }
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (mix0_ >= 0 && index >= mix0_ && index < mix0_ + trk::kCols)   // 2.8
+        {
+            const int iv = (int)std::lround(plain);
+            out = iv <= 0 ? std::string("Off") : std::to_string(iv) + " %";
+            return true;
+        }
         if (index == kTrkFile) { out = files_.nameFor((int)std::lround(plain)); return true; }
         if (index >= 0 && (index == patIdx_ || index == songIdx_ || index == posPatIdx_))   // 2.4
         {
@@ -1359,6 +1538,8 @@ public:
         const int numFrames = ctx.numFrames;
         float* outL = ctx.outputs[0];
         float* outR = ctx.numOutputs > 1 ? ctx.outputs[1] : nullptr;
+        digis_.beginBlock();   // 2.8
+        digi_.beginBlock(digis_);
 
         // ---- read parameters once per block -----------------------------
         readParams(ctx);
@@ -1374,6 +1555,8 @@ public:
         const float echoTarget = echoLen_ <= 64 ? 16.0f : mpc::clamp((float)(60.0 / bpm) * kEchoBeats[mpc::clamp(getInt(kEchoTime), 0, 6)] * sr_,
                                             16.0f, (float)(echoLen_ - 4));
         if (echoDelay_ < 0.0f) echoDelay_ = echoTarget;
+        hostTempo_ = ctx.transport.tempoValid && ctx.transport.bpm > 20.0 ? (float)ctx.transport.bpm * 100.0f : 0.0f;   // 2.7
+        seqTick(ctx.transport, bpm / 60.0 * numFrames / (double)sr_);   // 2.7.1
         const float echoFbk  = get(kEchoFbk) * 0.01f;
         const float echoMix  = get(kEchoMix) * 0.01f;
         const float echoPong = get(kEchoPong) * 0.01f;
@@ -1381,7 +1564,10 @@ public:
 
         // 2.0 tracker: plays voices 1-3 while "Tracker" is on and the MPC's transport runs.
         // The row clock follows the song position, so rows start on their exact sample.
-        const bool trkWant = rast(kTrkOn, 2) == 1 && ctx.transport.playing && ctx.transport.ppqValid;
+        // 2.8.1: only with something to play (or while notes are entered): an empty tracker leaves the
+        // arpeggiator, the rhythm gate and all voices to the preset although the switch is on.
+        musicTick();
+        const bool trkWant = rast(kTrkOn, 2) == 1 && (hasMusic_ || rast(kTrkRec, 2) == 1) && ctx.transport.playing && ctx.transport.ppqValid;
         if (!trkWant && trkRunning_) trkStopRuntime(true);
         trkRunning_ = trkWant;
         if (trkRunning_) { p_.arpOn = false; p_.arpMode = 0; }   // the pattern owns voices 1-3
@@ -1394,12 +1580,21 @@ public:
         }
         trkUiSync();
         insUiSync(numFrames);   // 2.2: INSTR page
+        float mixTo[trk::kCols];   // 2.8 mixer, smoothed (about 5 ms) so turning a knob does not click
+        for (int k = 0; k < trk::kCols; ++k)
+        {
+            mixTo[k] = (float)getInt(mix0_ + k) * 0.01f;
+            if (std::fabs(colGain_[k] - mixTo[k]) < 1.0e-4f) colGain_[k] = mixTo[k];
+        }
+        const float mixK = 1.0f / (0.005f * sr_);
         int trkN = 0;
         if (trkRunning_)
         {
             const double rpb = (double)trk::kRowsPerBeat[mpc::clamp(getInt(kTrkSpeed), 0, trk::kNumSpeeds - 1)];
             trkN = clock_.begin(ctx.transport.ppqPos * rpb, bpm / 60.0 * rpb / (double)sr_, numFrames,
                                 trkOffs_, trkRows_, kMaxTrkEvents);
+            liveRowPos_ = ctx.transport.ppqPos * rpb;   // 2.9 live recording: row position of every sample
+            liveRowInc_ = bpm / 60.0 * rpb / (double)sr_;
         }
 
         // 1.5 rhythm gate: position in 1/16 steps. Follows the song while the MPC
@@ -1449,7 +1644,10 @@ public:
                 ++trkIndex;
             }
             while (midiIndex < ctx.numMidiEvents && ctx.midi[midiIndex].sampleOffset <= frame)
+            {
+                midiFrame_ = frame;   // 2.9: where in the block (live recording)
                 handleMidi(ctx.midi[midiIndex++]);
+            }
             int segmentEnd = numFrames;
             if (midiIndex < ctx.numMidiEvents)
                 segmentEnd = mpc::clamp(ctx.midi[midiIndex].sampleOffset, frame + 1, numFrames);
@@ -1475,14 +1673,16 @@ public:
                 if (rhythm != 0) rhythmTick(rhythm, swing, gateLen);
                 rhPos_ += rhInc;
 
+                for (int k = 0; k < trk::kCols; ++k) colGain_[k] += mixK * (mixTo[k] - colGain_[k]);   // 2.8
                 float l = 0.0f, r = 0.0f;
                 for (Voice& v : voices_)
                 {
                     if (!v.active()) continue;
-                    const float s = renderVoice(v) * voiceScale;
+                    const float s = renderVoice(v) * voiceScale * (v.mixCol < 0 ? 1.0f : colGain_[v.mixCol]);
                     l += s * v.panL;
                     r += s * v.panR;
                 }
+                if (digi_.active()) { const float d = digi_.next() * kDigiLevel * (trkRunning_ ? colGain_[trk::kDigi] : 1.0f); l += d; r += d; }   // 2.8
 
                 // DC blocker (combined waveforms and the envelope carry DC)
                 const float yl = mpc::dsp::flushDenormal(l - dcX_[0] + dcCoef_ * dcY_[0]); dcX_[0] = l; dcY_[0] = yl;
@@ -2069,7 +2269,26 @@ private:
         const int ch = mpeIn_.enabled() ? e.channel() : -1;   // the note's MPE channel, -1 without MPE
         if (e.isNoteOn())
         {
-            if (rast(kTrkRec, 2) == 1) trkRecordNote(e.note());   // 2.0: step entry, the note still sounds
+            if (rast(kTrkRec, 2) == 1)   // 2.0: step entry, the note still sounds
+            {
+                const bool digi = curVoice_ == trk::kDigi;
+                if (trkRunning_ && playRow_ >= 0) trkLiveNote(e.note());   // 2.9: the MPC plays: in time
+                else trkRecordNote(e.note());                               // stopped: step by step
+                if (digi) { digi_.start(digis_, curDigi(), (float)e.note(), sr_); return; }   // 2.8: the digi sounds instead
+            }
+            // 2.9: with an instrument chosen (TRACKER arrows or the INSTR page), keys and pads play it at
+            // their pitch, as the tracker will (like TEST on the INSTR page), held until let go, with or
+            // without REC. "--" plays the preset as before.
+            const int curIns = mpc::clamp(getInt(kTrkCurIns), 0, trk::kNumIns - 1);
+            if (curIns > 0)
+            {
+                addHeld(e.note());
+                Voice& v = allocateVoice(e.note(), ch);
+                startVoice(v, e.note(), 1.0f - p_.velSens + p_.velSens * (float)e.velocity() / 127.0f, ch);
+                insStart(v, curIns);
+                v.recPrev = true;
+                return;
+            }
             addHeld(e.note());
             const float vel = (float)e.velocity() / 127.0f;
             const float velGain = 1.0f - p_.velSens + p_.velSens * vel;
@@ -2096,6 +2315,9 @@ private:
         else if (e.isNoteOff())
         {
             removeHeld(e.note());
+            trkLiveOff(e.note());   // 2.9 live recording: letting go writes ===
+            for (Voice& v : voices_)   // 2.9: a note heard while entering with an instrument
+                if (v.recPrev && v.gate && v.keyNote == e.note()) { v.gate = false; v.env.state = ChipEnvelope::Release; }
             if (p_.arpOn)
             {
                 if (numHeld_ == 0) { voices_[0].gate = false; voices_[0].env.state = ChipEnvelope::Release; }
@@ -2307,6 +2529,8 @@ private:
         v.panSlot = 0;
         while (v.panSlot < kMaxVoices - 1 && (used >> v.panSlot & 1u)) ++v.panSlot;
         v.drum = -1;
+        v.mixCol = -1;
+        v.recPrev = false;
         v.gate = true;
         v.note = v.keyNote = note;
         v.velGain = velGain;
@@ -2422,6 +2646,15 @@ private:
     // ---------------------------------------------------------------------
     static constexpr int kMaxTrkEvents = 32;   // row starts per block (8 rows per beat at 300 BPM: < 1)
 
+    // 2.8.1: is there any cell in the tracker? Looks at the pattern shown and one more per block, so it costs next to nothing.
+    void musicTick()
+    {
+        blankAt_ = (blankAt_ + 1) % trk::kSlots;
+        if (!pattern_.slotBlank(mpc::clamp(pattern_.edit(), 0, trk::kSlots - 1)) || !pattern_.slotBlank(blankAt_)) { hasMusic_ = true; blankRun_ = 0; }
+        else if (blankRun_ < trk::kSlots) ++blankRun_;
+        else hasMusic_ = false;
+    }
+
     // Stops the pattern: forget the effects; optionally let its notes ring out (release).
     void trkStopRuntime(bool releaseVoices = false)
     {
@@ -2429,6 +2662,7 @@ private:
         trkRunning_ = false;
         playRow_ = -1;
         playSlot_ = playPos_ = -1;
+        digi_.stop(); digiFx_ = 0; digiVal_ = 0; digiCol_ = 0; digiSlide_ = 0.0f;   // 2.8
         for (int c = 0; c < trk::kVoices; ++c)
         {
             colWave_[c] = 0; colPw_[c] = -1; fxType_[c] = trk::kFxNone; fxVal_[c] = 0; arpPhase_[c] = 0;
@@ -2464,6 +2698,20 @@ private:
         playSlot_ = slot;
         playRow_ = row;
         trkTickCount_ = framePeriod_;   // effect ticks start with the row
+        const int liveSkip = absRow == liveSkipRow_ ? liveSkipCol_ : -1;   // 2.9: played live just before
+        liveSkipRow_ = -1;
+        {   // 2.8: the DIGI column. A note without a number plays the column's last sound.
+            const trk::Cell d = pattern_.getAt(slot, row, trk::kDigi);
+            digiFx_ = d.fx; digiVal_ = d.val;
+            if (d.ins > 0) digiCol_ = d.ins;
+            if (d.note == trk::kNoteOff) digi_.stop();
+            else if (d.note >= trk::kNoteFirst && liveSkip != trk::kDigi)
+            {
+                digiSlide_ = 0.0f;
+                digi_.start(digis_, digiCol_ > 0 ? digiCol_ : 1, (float)trk::midiForNote(d.note), sr_);
+            }
+            if (d.fx == trk::kFxVolume) digi_.setGain((float)d.val / 255.0f);
+        }
         for (int c = 0; c < trk::kVoices; ++c)
         {
             const trk::Cell cell = pattern_.getAt(slot, row, c);
@@ -2477,13 +2725,14 @@ private:
             {
                 if (v.trk && v.gate && v.drum < 0) { v.gate = false; v.env.state = ChipEnvelope::Release; }
             }
-            else if (cell.note >= trk::kNoteFirst)
+            else if (cell.note >= trk::kNoteFirst && c != liveSkip)
             {
                 const int m = trk::midiForNote(cell.note);
                 if (cell.ins > 0)     { startVoice(v, m, 1.0f); insStart(v, cell.ins); }   // 2.2: an instrument
                 else if (p_.drumKit) startDrumOn(v, m, 1.0f);   // Drum Kit on: the column plays chip drums
                 else                 startVoice(v, m, 1.0f);
                 v.trk = true;
+                v.mixCol = c;   // 2.8: keeps the column's volume until it has rung out
             }
             if (!v.trk) continue;
             if (cell.note >= trk::kNoteFirst) slide_[c] = 0.0f;   // a new note starts on its own pitch
@@ -2510,6 +2759,12 @@ private:
     // Effects, once per 1/50 s while the tracker plays (like the players of 8-bit game music).
     void trkFxTick()
     {
+        if (digiFx_ == trk::kFxSlideUp || digiFx_ == trk::kFxSlideDown)   // 2.8
+        {
+            digiSlide_ += (digiFx_ == trk::kFxSlideUp ? 1.0f : -1.0f) * (float)digiVal_ * (1.0f / 32.0f);
+            digiSlide_ = mpc::clamp(digiSlide_, -48.0f, 48.0f);
+            digi_.setPitch(digiSlide_);
+        }
         for (int c = 0; c < trk::kVoices; ++c)
         {
             Voice& v = voices_[c];
@@ -2536,11 +2791,120 @@ private:
     {
         trk::Cell c = pattern_.get(curRow_, curVoice_);
         c.note = (uint8_t)trk::noteForMidi(midiNote);
-        c.ins = (uint8_t)mpc::clamp(getInt(kTrkCurIns), 0, trk::kNumIns - 1);   // 2.2.1
-        pattern_.set(curRow_, curVoice_, c);
+        c.ins = (uint8_t)(curVoice_ == trk::kDigi ? curDigi() : mpc::clamp(getInt(kTrkCurIns), 0, trk::kNumIns - 1));   // 2.2.1
+        editCell(curRow_, curVoice_, c);
         curRow_ = (curRow_ + mpc::clamp(getInt(kTrkStep), 0, 8)) % trk::kRows;
         trkMidiMoved_ = true;
     }
+
+    // 2.9 live recording: REC on while the MPC plays. The note goes into the cursor's column, in the row
+    // nearest to the moment it was played (a little early counts for the next row). If that row has not
+    // started yet, the tracker leaves out this one note when it gets there: it already sounds.
+    void trkLiveNote(int midiNote)
+    {
+        const double pos = liveRowPos_ + liveRowInc_ * (double)midiFrame_;
+        const long long absRow = (long long)std::floor(pos + 0.5);
+        const int row = trk::patternRow(absRow);
+        const int edit = pattern_.edit();
+        int slot = edit;
+        if (trkSongOn()) { const int s = pattern_.slotForRow(absRow); if (s >= 0) slot = s; }
+        if (slot != edit) pattern_.setEdit(slot);
+        trk::Cell c = pattern_.get(row, curVoice_);
+        c.note = (uint8_t)trk::noteForMidi(midiNote);
+        c.ins = (uint8_t)(curVoice_ == trk::kDigi ? curDigi() : mpc::clamp(getInt(kTrkCurIns), 0, trk::kNumIns - 1));
+        editCell(row, curVoice_, c);
+        if (slot != edit) pattern_.setEdit(edit);
+        if (absRow > clock_.lastRow) { liveSkipRow_ = absRow; liveSkipCol_ = curVoice_; }
+        liveNote_ = midiNote; liveNoteCol_ = curVoice_; liveNoteRow_ = absRow;   // for the note off
+        curRow_ = row;
+        trkMidiMoved_ = true;
+    }
+
+    // 2.9: letting go of the note recorded live last writes a note off (===) into the nearest row.
+    // A short tap (let go before the next row) writes nothing, so drum hits stay single cells; a note
+    // already in that row is kept; a newer note in the column (legato) means no note off at all.
+    void trkLiveOff(int midiNote)
+    {
+        if (midiNote != liveNote_) return;
+        const int col = liveNoteCol_;
+        const long long noteRow = liveNoteRow_;
+        liveNote_ = -1;
+        if (!trkRunning_ || playRow_ < 0 || rast(kTrkRec, 2) != 1) return;
+        const double pos = liveRowPos_ + liveRowInc_ * (double)midiFrame_;
+        const long long absRow = (long long)std::floor(pos + 0.5);
+        if (absRow <= noteRow || absRow - noteRow >= trk::kRows) return;
+        const int row = trk::patternRow(absRow);
+        const int edit = pattern_.edit();
+        int slot = edit;
+        if (trkSongOn()) { const int s = pattern_.slotForRow(absRow); if (s >= 0) slot = s; }
+        if (slot != edit) pattern_.setEdit(slot);
+        trk::Cell c = pattern_.get(row, col);
+        if (c.note == 0)
+        {
+            c.note = (uint8_t)trk::kNoteOff; c.ins = 0;
+            editCell(row, col, c);
+            trkMidiMoved_ = true;
+        }
+        if (slot != edit) pattern_.setEdit(edit);
+    }
+
+    // 2.9: every edit of a cell goes through here, so UNDO can take it back. knob: turned with a knob or
+    // picked with the arrows; such edits of the same cell merge into one step until the cursor moves.
+    void editCell(int row, int voice, const trk::Cell& c, bool knob = false)
+    {
+        const trk::Cell old = pattern_.get(row, voice);
+        if (trk::pack(old) == trk::pack(c)) return;
+        const int slot = pattern_.edit();
+        const UndoStep& last = undo_[(undoNext_ + kUndoMax - 1) % kUndoMax];
+        const bool merge = knob && undoMerge_ && undoCount_ > 0 && last.knob && last.slot == slot
+                           && last.row == row && last.voice == voice;
+        if (!merge)
+        {
+            UndoStep& s = undo_[undoNext_];
+            s.slot = (uint8_t)slot; s.row = (uint8_t)row; s.voice = (uint8_t)voice; s.knob = knob ? 1 : 0; s.old = old;
+            s.kind = kStepCell;
+            undoNext_ = (undoNext_ + 1) % kUndoMax;
+            if (undoCount_ < kUndoMax) ++undoCount_;
+        }
+        undoMerge_ = knob;
+        pattern_.set(row, voice, c);
+    }
+
+    void clearUndo() { undoCount_ = 0; undoMerge_ = false; }
+
+    // 2.9: CLEAR PATTERN (song = false: the pattern shown) or CLEAR SONG (all patterns and the order
+    // list). The patterns before go into clearSnap_ (made in the constructor), so one UNDO brings them back.
+    void clearGrid(bool song)
+    {
+        if (!song && pattern_.slotBlank(pattern_.edit())) return;
+        if (song && pattern_.blank()) return;
+        for (int k = 0; k < kUndoMax; ++k)   // one snapshot: older clears can no longer be undone
+            if (undo_[k].kind == kStepPattern || undo_[k].kind == kStepSong) undo_[k].kind = kStepDead;
+        trk::SongData& s = *clearSnap_;
+        const int edit = pattern_.edit();
+        if (song)
+        {
+            for (int k = 0; k < trk::kSlots; ++k) pattern_.copySlot(k, s.cells + k * trk::kSlotCells, s.digi + k * trk::kRows);
+            for (int p = 0; p < trk::kOrderMax; ++p) s.order[p] = (uint8_t)pattern_.orderAt(p);
+            s.loop = pattern_.loop();
+            pattern_.clear();
+            pattern_.setEdit(edit);
+        }
+        else
+        {
+            pattern_.copySlot(edit, s.cells + edit * trk::kSlotCells, s.digi + edit * trk::kRows);
+            static const uint32_t zero[trk::kSlotCells] = {};
+            pattern_.loadSlot(edit, zero, zero);
+        }
+        UndoStep& u = undo_[undoNext_];
+        u.slot = (uint8_t)edit; u.row = (uint8_t)curRow_; u.voice = (uint8_t)curVoice_; u.knob = 0;
+        u.kind = song ? kStepSong : kStepPattern;
+        undoNext_ = (undoNext_ + 1) % kUndoMax;
+        if (undoCount_ < kUndoMax) ++undoCount_;
+        undoMerge_ = false;
+    }
+
+    int curDigi() const { const int i = getInt(curDigiIdx_); return i > 0 && digis_.get(i) != nullptr ? i : 1; }   // 2.8
 
     // Display and touch values: written by the plugin, sent to the host only when they change.
     void setShown(int idx, int value)
@@ -2589,6 +2953,14 @@ private:
             if (!togBaseline_ && t != cellTapLast_[k]) cellTap = k;
             cellTapLast_[k] = t;
         }
+        int digiTap = -1, digiNumTap = -1;   // 2.8
+        for (int k = 0; k < trk::kViewRows; ++k)
+        {
+            const int t = getInt(digi0_[5] + k), j = getInt(digi0_[6] + k);
+            if (!togBaseline_ && t != digiTapLast_[k]) digiTap = k;
+            if (!togBaseline_ && j != digiNumLast_[k]) digiNumTap = k;
+            digiTapLast_[k] = t; digiNumLast_[k] = j;
+        }
         for (int i = 0; i < 6; ++i)   // 2.4.1: title bar arrows of the song mode
         {
             const int t = getInt(songTog0_ + i);
@@ -2600,6 +2972,29 @@ private:
             if (h == 1 && helpPrev_ == 0) { setShown(helpTopicIdx_, 0); setShown(insHelpIdx_, 0); }
             helpPrev_ = h;
         }
+        bool undoPress = false;   // 2.9: UNDO and the one REC button (flips Track Rec)
+        {
+            const int u = getInt(tapUndoIdx_), r = getInt(tapRecIdx_);
+            undoPress = !undoBase_ && u != undoTapLast_;
+            const bool recPress = !undoBase_ && r != recTapLast_;
+            undoTapLast_ = u; recTapLast_ = r;
+            if (clearBase_) { setShown(clearAskIdx_, 0); clearBase_ = false; }   // like LOAD: no question at the start
+            undoBase_ = false;
+            if (recPress) setShown(kTrkRec, rast(kTrkRec, 2) == 1 ? 0 : kRastSteps - 1);
+        }
+        for (int k = 0; k < trk::kCols; ++k) mixKeep_[k] = getInt(mix0_ + k);   // 2.8
+        trkKeep_ = rast(kTrkOn, 2);   // 2.8.1
+        if (cellTap >= 0 || insTap >= 0 || digiTap >= 0 || digiNumTap >= 0) setShown(mixerIdx_, 0);   // back to EDIT CELL
+        int digi = curDigi();
+        bool digiPick = false;
+        if (curVoice_ == trk::kDigi && (curPress[0] || curPress[1]))   // 2.8: in DIGI the arrows pick the sound:
+        {                                                              // heard at once, and the cell gets it
+            digi = digis_.step(digi, curPress[0] ? -1 : 1);
+            curPress[0] = curPress[1] = false;
+            digiPick = true;
+            const trk::DigiData* d = digis_.get(digi);
+            if (!trkRunning_ && d != nullptr) digi_.start(digis_, digi, (float)d->root, sr_);
+        }
         int cur = mpc::clamp(getInt(kTrkCurIns), 0, trk::kNumIns - 1);
         if (curPress[0]) cur = cur <= 0 ? trk::kNumIns - 1 : cur - 1;
         if (curPress[1]) cur = cur >= trk::kNumIns - 1 ? 0 : cur + 1;
@@ -2609,14 +3004,28 @@ private:
         togBaseline_ = false;
         const int cell   = mpc::clamp(getInt(kTrkCell), 0, trk::kViewCells - 1);
         const int row    = mpc::clamp(getInt(kTrkRow), 0, trk::kRows - 1);
-        const int voice  = rast(kTrkVoice, trk::kVoices);
+        const int voice  = rast(kTrkVoice, trk::kCols);
         int page = mpc::clamp(getInt(kTrkPage), 0, trk::kPages - 1);
         if (pagePress[0]) page = (viewPage_ + trk::kPages - 1) % trk::kPages;   // 2.2.1 arrows, round the 4 pages
         if (pagePress[1]) page = (viewPage_ + 1) % trk::kPages;
         const int note   = getInt(kTrkNote), wave = getInt(kTrkWave), fx = getInt(kTrkFx), val = getInt(kTrkVal);
-        const int action = togPressed_[0] ? 1 : togPressed_[1] ? 2 : getInt(kTrkAction);
-        // while the pattern plays and Track Rec is off, the page follows the playing row
-        const bool follow = trkRunning_ && rast(kTrkRec, 2) == 0 && playRow_ >= 0;
+        int action = togPressed_[0] ? 1 : togPressed_[1] ? 2 : getInt(kTrkAction);
+        // 2.9: CLR twice within 0.8 s: the first tap's cell comes back and "CLEAR THE GRID?" opens
+        bool clearOpen = false;
+        if (clrAge_ < (1 << 30)) clrAge_ += trkBlockFrames_;
+        if (togPressed_[1])
+        {
+            if (clrAge_ < (int)(0.8 * sr_))
+            {
+                action = 0;
+                clearOpen = true;
+                clrAge_ = 1 << 30;                // a third tap starts afresh
+            }
+            else clrAge_ = 0;
+        }
+        // while the pattern plays, the page follows the playing row
+        // 2.9: with REC on too, since notes then go into the playing row (live recording)
+        const bool follow = trkRunning_ && playRow_ >= 0;
         bool moved = false;
         // 2.4 song mode: Pattern picks the pattern shown and edited; Song moves the cursor in the
         // order list (Off = song mode off) and Pos Pattern sets the pattern at that position.
@@ -2682,8 +3091,21 @@ private:
                 curRow_ = viewPage_ * trk::kViewRows + insTap / trk::kVoices; curVoice_ = insTap % trk::kVoices;
                 trk::Cell c = pattern_.get(curRow_, curVoice_);
                 c.ins = (uint8_t)cur;
-                pattern_.set(curRow_, curVoice_, c);
+                editCell(curRow_, curVoice_, c);
                 moved = true;
+            }
+            if (digiTap >= 0 || digiNumTap >= 0)   // 2.8: the same in the DIGI column
+            {
+                curRow_ = viewPage_ * trk::kViewRows + (digiNumTap >= 0 ? digiNumTap : digiTap); curVoice_ = trk::kDigi;
+                trk::Cell c = pattern_.get(curRow_, curVoice_);
+                if (digiNumTap >= 0) { c.ins = (uint8_t)digi; editCell(curRow_, curVoice_, c); }
+                else if (digis_.get(c.ins) != nullptr) digi = c.ins;   // the box shows the sound of the cell
+                moved = true;
+            }
+            if (digiPick && !moved)
+            {
+                trk::Cell c = pattern_.get(curRow_, curVoice_);
+                if (c.ins > 0) { c.ins = (uint8_t)digi; editCell(curRow_, curVoice_, c, true); moved = true; }
             }
             const int ins = getInt(kTrkIns);   // 2.2
             if (!moved && (note != uiNote_ || wave != uiWave_ || fx != uiFx_ || val != uiVal_ || ins != uiIns_))
@@ -2692,27 +3114,94 @@ private:
                 if (note != uiNote_)   // 2.2.1: an entered note gets the current instrument
                 {
                     c.note = (uint8_t)mpc::clamp(note, 0, trk::kNumNotes - 1);
-                    c.ins = (uint8_t)(c.note >= trk::kNoteFirst ? cur : 0);
+                    c.ins = (uint8_t)(c.note < trk::kNoteFirst ? 0 : curVoice_ == trk::kDigi ? digi : cur);
                 }
                 if (wave != uiWave_) c.wave = (uint8_t)mpc::clamp(wave, 0, trk::kNumWaves - 1);
                 if (fx != uiFx_)     c.fx   = (uint8_t)mpc::clamp(fx, 0, trk::kNumFx - 1);
                 if (val != uiVal_)   c.val  = (uint8_t)mpc::clamp(val, 0, 255);
                 if (ins != uiIns_)   c.ins  = (uint8_t)mpc::clamp(ins, 0, trk::kNumIns - 1);
-                pattern_.set(curRow_, curVoice_, c);
+                if (curVoice_ == trk::kDigi)   // 2.8: no waveform there
+                {
+                    if (c.wave != 0) { c.wave = 0; setShown(kTrkWave, 0); }
+                    if (digis_.get(c.ins) != nullptr) digi = c.ins;
+                }
+                editCell(curRow_, curVoice_, c, true);
                 setShown(kTrkIns, c.ins);
-                uiNote_ = note; uiWave_ = wave; uiFx_ = fx; uiVal_ = val; uiIns_ = c.ins;
+                setShown(mixerIdx_, 0);   // 2.8: the knob that was turned shows again
+                uiNote_ = note; uiWave_ = getInt(kTrkWave); uiFx_ = fx; uiVal_ = val; uiIns_ = c.ins;
             }
             if (action == 1)        // note off, then on to the next row like a recorded note
             {
                 trk::Cell c = pattern_.get(curRow_, curVoice_);
                 c.note = trk::kNoteOff;
-                pattern_.set(curRow_, curVoice_, c);
+                editCell(curRow_, curVoice_, c);
                 curRow_ = (curRow_ + mpc::clamp(getInt(kTrkStep), 0, 8)) % trk::kRows;
                 moved = true;
             }
             else if (action == 2)   // clear the cell
             {
-                pattern_.set(curRow_, curVoice_, trk::Cell());
+                const int before = undoCount_, next = undoNext_;
+                editCell(curRow_, curVoice_, trk::Cell());
+                clrPushed_ = undoNext_ != next || undoCount_ != before;
+                clrCount_ = undoCount_;
+                moved = true;
+            }
+            if (clearOpen)   // the second tap of a double tap
+            {
+                if (clrPushed_ && undoCount_ == clrCount_ && undoCount_ > 0) undoPress = true;   // the cell back
+                clrPushed_ = false;
+                if (getInt(loadAskIdx_) == 0 && getInt(fileDelAskIdx_) == 0)
+                {
+                    int used = 0;
+                    for (int k = 0; k < trk::kSlots; ++k) if (!pattern_.slotBlank(k)) ++used;
+                    setShown(clearPatIdx_, pattern_.edit());
+                    setShown(clearUsedIdx_, used);
+                    setShown(clearAskIdx_, 1);
+                    clearAsked_ = true;
+                }
+            }
+            {   // the answer: PATTERN (2), SONG (3); NO sets Off itself. Only to a question the plugin asked:
+                // a value from elsewhere (a project, the host) never clears anything.
+                const int ca = getInt(clearAskIdx_);
+                if (ca == 0) clearAsked_ = false;
+                if ((ca == 2 || ca == 3) && clearAsked_)
+                {
+                    clearAsked_ = false;
+                    setShown(clearAskIdx_, 0);
+                    clearGrid(ca == 3);
+                    if (ca == 3) { setShown(songIdx_, 0); uiSong_ = 0; }   // no order list left: SONG -
+                    moved = true;
+                }
+                else if (ca == 1 && clearAsked_ && (getInt(loadAskIdx_) != 0 || getInt(fileDelAskIdx_) != 0)) setShown(clearAskIdx_, 0);
+            }
+            if (undoPress)   // 2.9: the last edit back; the cursor goes to that cell
+            {
+                while (undoCount_ > 0 && undo_[(undoNext_ + kUndoMax - 1) % kUndoMax].kind == kStepDead)
+                {
+                    undoNext_ = (undoNext_ + kUndoMax - 1) % kUndoMax;
+                    --undoCount_;
+                }
+            }
+            if (undoPress && undoCount_ > 0)
+            {
+                undoNext_ = (undoNext_ + kUndoMax - 1) % kUndoMax;
+                --undoCount_;
+                const UndoStep& s = undo_[undoNext_];
+                const trk::SongData& snap = *clearSnap_;
+                if (s.kind == kStepSong)
+                {
+                    pattern_.loadSong(snap);
+                }
+                else if (s.kind == kStepPattern)
+                    pattern_.loadSlot(s.slot, snap.cells + s.slot * trk::kSlotCells, snap.digi + s.slot * trk::kRows);
+                if (s.slot != pattern_.edit())
+                {
+                    pattern_.setEdit(s.slot);
+                    setShown(patIdx_, s.slot);
+                    uiPat_ = s.slot;
+                }
+                if (s.kind == kStepCell) pattern_.set(s.row, s.voice, s.old);
+                curRow_ = s.row; curVoice_ = s.voice;
                 moved = true;
             }
         }
@@ -2723,7 +3212,8 @@ private:
         setShown(kTrkRow, curRow_);
         if (voice != curVoice_) setShown(kTrkVoice, curVoice_);
         setShown(kTrkPage, viewPage_);
-        if (curRow_ / trk::kViewRows == viewPage_)
+        setShown(curDigiIdx_, digi);   // 2.8
+        if (curRow_ / trk::kViewRows == viewPage_ && curVoice_ < trk::kVoices)
             setShown(kTrkCell, (curRow_ % trk::kViewRows) * trk::kVoices + curVoice_);
         if (moved)
         {
@@ -2734,6 +3224,11 @@ private:
         }
         uiCell_ = mpc::clamp(getInt(kTrkCell), 0, trk::kViewCells - 1);
         uiRow_ = curRow_; uiVoice_ = curVoice_; uiPage_ = viewPage_;
+        if (moved) undoMerge_ = false;                       // 2.9: a knob turn on the next cell is a new step
+        {   // a pure display: always what the history holds (a restored project value is corrected)
+            const int av = undoCount_ > 0 ? 1 : 0;
+            if (getInt(undoAvailIdx_) != av) setShown(undoAvailIdx_, av);
+        }
     }
 
     // 2.1: LOAD / SAVE buttons and the answers of the file worker (pattern_file.h). The files
@@ -2751,6 +3246,20 @@ private:
             set(kTrkFile, (float)file); notifyHostParameterChanged(kTrkFile);   // the name may have changed
         }
         const int step = togPressed_[4] ? 1 : togPressed_[5] ? 2 : getInt(kTrkFileStep);   // the arrows
+        // 2.8.3: after loading a project the file saved with it is chosen again once the list holds it
+        // (a USB stick comes a few seconds after the start); not there in time: the first entry
+        if (fileWantLeft_ > 0)
+        {
+            const int at = files_.indexOf(fileWant_);
+            if (step != 0) fileWantLeft_ = 0;   // the player picks one himself
+            else if (at >= 0 || (fileWantLeft_ -= std::max(1, trkBlockFrames_)) <= 0)
+            {
+                fileWantLeft_ = 0;
+                const int to = at >= 0 ? at : 0;
+                if (to != file) { file = to; set(kTrkFile, (float)file); notifyHostParameterChanged(kTrkFile); }
+                uiFile_ = file;
+            }
+        }
         if (step != 0)
         {
             const int n = files_.count();
@@ -2767,25 +3276,52 @@ private:
         // anything; YES loads, NO (or picking another file) forgets the question
         int askAct = 0;
         const int ask = getInt(loadAskIdx_);   // 0 Off, 1 Ask (set here), 2 Yes (set by the YES button)
-        if (ask == 2) { askAct = 1; setShown(loadAskIdx_, 0); }
-        else if (ask == 1 && file != uiFile_) setShown(loadAskIdx_, 0);
+        if (ask == 2 || ask == 4) { askAct = ask == 2 ? 1 : 2; setShown(loadAskIdx_, 0); }
+        else if ((ask == 1 || ask == 3) && file != uiFile_) setShown(loadAskIdx_, 0);
         uiFile_ = file;
         files_.setSelected(file);
+        // 2.9: DEL asks first ("File Del Ask" 1); the question's DELETE sets 2, NO sets 0. Another file,
+        // a changed list, LOAD or SAVE close it.
+        {
+            const bool own = files_.ownFile(file);
+            if (getInt(fileOwnIdx_) != (own ? 1 : 0)) setShown(fileOwnIdx_, own ? 1 : 0);
+            const int t = getInt(fileDelIdx_);
+            const bool press = !fileDelBase_ && t != fileDelLast_;
+            fileDelLast_ = t;
+            const int dask = getInt(fileDelAskIdx_);
+            if (dask == 2)
+            {
+                setShown(fileDelAskIdx_, 0);
+                if (fileDelOpen_ && !fileDelBase_ && own && file == fileDelFile_)
+                {
+                    if (files_.requestDelete(file)) { setShown(kTrkFileMsg, 1); fileMsgHold_ = (int)(0.4f * sr_); fileMsgPending_ = 0; }
+                    else fileMsgPending_ = 4;
+                }
+            }
+            else if (dask == 1 && (fileDelBase_ || movedTo >= 0 || file != fileDelFile_ || !own || act != 0 || getInt(loadAskIdx_) != 0))
+                setShown(fileDelAskIdx_, 0);
+            if (press && own && !files_.busy() && getInt(loadAskIdx_) == 0) { setShown(fileDelAskIdx_, 1); fileDelFile_ = file; }
+            fileDelOpen_ = getInt(fileDelAskIdx_) == 1;
+            fileDelBase_ = false;
+            if (fileDelOpen_) act = 0;
+        }
         // 2.1.2: every press shows yellow for at least 0.4 s, then the result, so a press is
         // always visible (loading the same file again used to change nothing on screen)
         if (fileMsgHold_ > 0) fileMsgHold_ -= trkBlockFrames_;
         if (act == 1 && askAct == 0 && !pattern_.blank())   // something to lose: ask first
         {
-            setShown(loadAskIdx_, 1);
+            // 2.8.2: with a song in the tracker (or a later pattern shown) the question depends on the file
+            if (pattern_.isSong() || pattern_.edit() != 0) { if (files_.requestPeek(file)) peekFile_ = file; }
+            else setShown(loadAskIdx_, 1);
             act = 0;
         }
-        if (askAct == 1) act = 1;
+        if (askAct != 0) act = 1;
         if (act == 1 || act == 2)
         {
             bool sent;
-            if (act == 1) sent = files_.requestLoad(file);
+            if (act == 1) { sent = files_.requestLoad(file, askAct == 1); if (sent) loadFresh_ = askAct == 1; }
             else sent = files_.requestSave(file, trk::kRowsPerBeat[mpc::clamp(getInt(kTrkSpeed), 0, trk::kNumSpeeds - 1)],
-                                           rast(kChip, 2));
+                                           rast(kChip, 2), saveTempo_ = tempoToSave(), mixKeep_);
             if (sent || files_.busy())
             {
                 setShown(kTrkFileMsg, 1);
@@ -2805,21 +3341,46 @@ private:
                 setShown(patIdx_, 0); setShown(songIdx_, 1); setShown(posPatIdx_, pattern_.orderAt(0));
                 uiPat_ = 0; uiSong_ = 1; uiPosPat_ = pattern_.orderAt(0);
             }
-            else pattern_.loadSlot(pattern_.edit(), files_.song().cells);   // a pattern: into the edited one
+            else if (loadFresh_)   // 2.8.2: one pattern instead of all there was: pattern 1, no order, Song off
+            {
+                pattern_.loadSong(files_.song());
+                pattern_.setEdit(0);
+                setShown(patIdx_, 0); setShown(songIdx_, 0); setShown(posPatIdx_, 0);
+                uiPat_ = 0; uiSong_ = 0; uiPosPat_ = 0;
+            }
+            else pattern_.loadSlot(pattern_.edit(), files_.song().cells, files_.song().digi);   // a pattern: into the edited one
             for (int i = 1; i < trk::kNumIns; ++i)   // 2.2: the instruments and the chip the file names
                 if (files_.insMask() >> i & (uint64_t)1) bank_.store(i, files_.ins(i));
             if (files_.chip() >= 0 && rast(kChip, 2) != files_.chip()) setShown(kChip, rastStep(files_.chip(), 2));
             insResync_ = true;
             for (int k = 0; k < trk::kNumSpeeds; ++k)
                 if (trk::kRowsPerBeat[k] == files_.rowsPerBeat()) setShown(kTrkSpeed, k);
+            // 2.7: the file's tempo. One pattern loaded into a song does not change what the song needs.
+            if (files_.isSong() || loadFresh_ || !pattern_.isSong() || songTempo_.load(std::memory_order_relaxed) == 0)
+                songTempo_.store(files_.tempo(), std::memory_order_relaxed);
+            // 2.8: a song brings its mixer (100 % without a "mix" line); a pattern only into an empty song
+            if (files_.isSong() || loadFresh_ || (files_.hasMix() && !pattern_.isSong()))
+                for (int k = 0; k < trk::kCols; ++k) { setShown(mix0_ + k, files_.mix(k)); mixKeep_[k] = files_.mix(k); }
             fileMsgPending_ = 2;
             loaded = true;
+            clearUndo();   // 2.9
             break;
         case trk::FileWorker::kSaved:
             uiFile_ = files_.index();
+            songTempo_.store(saveTempo_, std::memory_order_relaxed);   // 2.7: what the file now says
             set(kTrkFile, (float)uiFile_); notifyHostParameterChanged(kTrkFile);
             fileMsgPending_ = 3;
             break;
+        case trk::FileWorker::kFoundSong:      // 2.8.2: LOAD was pressed with a song in the tracker: now ask
+        case trk::FileWorker::kFoundPattern:
+            if (file == peekFile_) setShown(loadAskIdx_, files_.foundPattern() ? 3 : 1);
+            break;
+        case trk::FileWorker::kDeleted:   // 2.9: the next file is chosen now
+            uiFile_ = files_.index();
+            set(kTrkFile, (float)uiFile_); notifyHostParameterChanged(kTrkFile);
+            fileMsgPending_ = 6;   // the plain frame again
+            break;
+        case trk::FileWorker::kDeleteFailed: fileMsgPending_ = 4; break;
         case trk::FileWorker::kLoadFailed: fileMsgPending_ = 4; break;
         case trk::FileWorker::kSaveFailed: fileMsgPending_ = 5; break;
         case trk::FileWorker::kInsLoaded:   // 2.6: USER bank
@@ -2839,7 +3400,7 @@ private:
         }
         if (fileMsgPending_ != 0 && fileMsgHold_ <= 0)
         {
-            setShown(kTrkFileMsg, fileMsgPending_);
+            setShown(kTrkFileMsg, fileMsgPending_ == 6 ? 0 : fileMsgPending_);
             fileMsgPending_ = 0;
         }
         return loaded;
@@ -2859,7 +3420,12 @@ private:
             setShown(barsIdx0_,     bars >= 100 ? bars / 100 : 10);
             setShown(barsIdx0_ + 1, bars >= 10 ? bars / 10 % 10 : 10);
             setShown(barsIdx0_ + 2, bars % 10);
+            // 2.7.1: red blinks softly: twice dark for 0.2 s, every 3 s
+            blinkTick_ = (blinkTick_ + 1) % 75;
+            blinkDark_ = blinkTick_ < 5 || (blinkTick_ >= 10 && blinkTick_ < 15);
+            setShown(barsLookIdx_, blinking(barsLook(len, bars, (double)trk::kRowsPerBeat[speed])));
         }
+        bpmTick();
         for (int r = 0; r < trk::kViewRows; ++r)
         {
             const int row = viewPage_ * trk::kViewRows + r;
@@ -2876,13 +3442,126 @@ private:
                 w[4] = (int16_t)(blank ? trk::kNumDigits - 1 : cell.val & 15);
             }
         }
+        for (int r = 0; r < trk::kViewRows; ++r)   // 2.8: the DIGI column
+        {
+            const trk::Cell cell = pattern_.get(viewPage_ * trk::kViewRows + r, trk::kDigi);
+            const bool blank = cell.fx == trk::kFxNone;
+            int16_t* w = dispWant_ + kDispDigi + r * kDigiParts;
+            w[0] = (int16_t)cell.note;
+            w[1] = (int16_t)cell.ins;
+            w[2] = (int16_t)cell.fx;
+            w[3] = (int16_t)(blank ? trk::kNumDigits - 1 : cell.val >> 4);
+            w[4] = (int16_t)(blank ? trk::kNumDigits - 1 : cell.val & 15);
+        }
+        digiBoxTick();
         // 2.4.6: bar of the playing row and cursor box lie behind the cells, one picture per row (2.4.7):
         // a step changes two values. (Until 2.4.5 every row changed 30 cell pictures.)
         const bool shown = trkRunning_ && playRow_ >= 0 && playSlot_ == pattern_.edit()
                            && playRow_ / trk::kViewRows == viewPage_;
         for (int r = 0; r < trk::kViewRows; ++r)
-            setShown(rowLook0_ + r, (shown && playRow_ % trk::kViewRows == r ? 4 : 0)
+            setShown(rowLook0_ + r, (shown && playRow_ % trk::kViewRows == r ? 5 : 0)
                                   + (curRow_ == viewPage_ * trk::kViewRows + r ? curVoice_ + 1 : 0));
+    }
+
+    // 2.8: while the cursor is in DIGI the box at INSTRUMENT shows the sound: "DIGI 1" and "GUITAR"
+    void digiBoxTick()
+    {
+        const bool on = curVoice_ == trk::kDigi;
+        const int digi = curDigi();
+        const trk::DigiData* d = digis_.get(digi);
+        setShown(digiBoxIdx_, on ? 1 : 0);
+        const int len = d != nullptr ? std::min((int)d->name.size(), kDigiChars) : 0;
+        const int pad = (kDigiChars - len) / 2;
+        for (int k = 0; k <= kDigiChars; ++k)
+        {
+            const int i = k - 1 - pad;
+            const char c = !on ? ' ' : k == 0 ? trk::insChar(digi) : i >= 0 && i < len ? d->name[(size_t)i] : ' ';
+            const char* at = std::strchr(kFileGlyphs, c);
+            setShown(digiChar0_ + k, at && c ? (int)(at - kFileGlyphs) : kNumFileGlyphs - 1);
+        }
+    }
+
+    int blinking(int look) const { return look == 3 && blinkDark_ ? 4 : look; }
+
+    // 2.7.1: how long is the MPC's sequence, in quarter notes? Two sources: the loop range the host reports
+    // (if it does), and what can be seen while it plays: the song position jumps back at the end. If the
+    // position contradicts the reported range, the range is not used until it changes.
+    void seqTick(const mpc::Transport& t, double blockPpq)
+    {
+        const double cyc = t.cycleEndPpq - t.cycleStartPpq;
+        if (cyc != cycleLen_ || t.cycleEndPpq != cycleEnd_) { cycleLen_ = cyc; cycleEnd_ = t.cycleEndPpq; cycleBad_ = false; }
+        if (!(t.valid && t.playing && t.ppqValid)) { seqRun_ = false; return; }
+        const double pos = t.ppqPos, tol = blockPpq + 0.02;
+        if (seqRun_ && seqExpect_ - pos > 0.5)
+        {   // a jump back: the sequence's end if both sides lie on a beat (a locate hardly ever does)
+            const double len = std::floor(seqExpect_ - pos + 0.5);
+            if (len >= 1.0 && std::fabs(seqExpect_ - pos - len) < tol && std::fabs(pos - std::floor(pos + 0.5)) < tol)
+            {
+                seqLen_ = len; seqEnd_ = std::floor(pos + 0.5) + len;
+                if (std::fabs(len - cycleLen_) > 0.01) cycleBad_ = true;
+            }
+        }
+        if (seqLen_ > 0.0 && pos > seqEnd_ + 0.1) seqLen_ = 0.0;     // it is longer now
+        if (pos > cycleEnd_ + 0.1) cycleBad_ = true;
+        seqExpect_ = pos + blockPpq;
+        seqRun_ = true;
+    }
+    // Green: it fits (or the song ends with it after some rounds). Yellow: all of it plays, but it
+    // starts again in the middle of a round. Red: it is too short and something never plays.
+    int barsLook(int songLen, int bars, double rpb) const
+    {
+        const double have = cycleLen_ > 0.0 && !cycleBad_ ? cycleLen_ : seqLen_;
+        const int slot = pattern_.edit();
+        if (have <= 0.0 || (songLen <= 0 && pattern_.slotBlank(slot))) return 0;
+        const double need = (songLen > 0 ? songLen : 1) * (double)trk::kRows / rpb;
+        if (have < need - 0.01)
+        {
+            if (songLen > 0) return 3;
+            for (int r = (int)std::ceil(have * rpb - 0.01); r < trk::kRows; ++r)   // one pattern: only empty rows missing?
+                for (int v = 0; v < trk::kCols; ++v)
+                {
+                    const trk::Cell c = pattern_.getAt(slot, r, v);
+                    if (trk::pack(c) != 0u) return 3;
+                }
+            return 2;
+        }
+        if (std::fabs(have - bars * 4.0) < 0.01) return 1;
+        int lp = songLen > 0 ? pattern_.loop() : 0;
+        if (lp < 0 || lp >= songLen) lp = 0;
+        const double round = (songLen > 0 ? songLen - lp : 1) * (double)trk::kRows / rpb;
+        const double k = (have - need) / round;
+        return std::fabs(k - std::floor(k + 0.5)) < 0.001 ? 1 : 2;
+    }
+
+    // 2.7: the song's tempo against the MPC's. "Exact" allows 0.05 BPM (an MPC set to 93.8 for 93.75),
+    // "close" 2 BPM; beyond that the frame is red.
+    int tempoLook() const
+    {
+        const int t = songTempo_.load(std::memory_order_relaxed);
+        if (t <= 0 || hostTempo_ <= 0.0f) return 0;
+        const float off = std::fabs(hostTempo_ - (float)t);
+        return off <= 5.1f ? 1 : off <= 200.5f ? 2 : 3;
+    }
+    // SAVE writes the MPC's tempo; the song's own finer value stays if the MPC matches it
+    int tempoToSave() const
+    {
+        const int t = songTempo_.load(std::memory_order_relaxed);
+        return hostTempo_ <= 0.0f || tempoLook() == 1 ? t : mpc::clamp((int)(hostTempo_ + 0.5f), 2000, 40000);
+    }
+    void bpmTick()   // "93.75", " 125", "  ---", right-aligned before the word BPM
+    {
+        const int t = songTempo_.load(std::memory_order_relaxed);
+        int g[kBpmChars] = {}, n = kBpmChars;
+        if (t <= 0) { for (int k = 0; k < 3; ++k) g[--n] = 12; }
+        else
+        {
+            const int frac = t % 100;
+            if (frac % 10 != 0) g[--n] = 1 + frac % 10;
+            if (frac != 0) { g[--n] = 1 + frac / 10; g[--n] = 11; }
+            for (int v = t / 100; v > 0 && n > 0; v /= 10) g[--n] = 1 + v % 10;
+        }
+        setShown(bpmLookIdx_, blinking(tempoLook()));
+        for (int k = 0; k < kBpmChars; ++k) setShown(bpmChar0_ + k, g[k]);
     }
 
     // 2.4.9: the file name in two centred lines, broken at a space if there is one
@@ -2936,7 +3615,8 @@ private:
     // 1800 a second made the MPC One+ crackle. The ticks above only write what should be shown
     // (dispWant_); every block sends at most what dispTokens_ allows.
     static constexpr int kCellParts = 5, kDispCells = trk::kViewCells * kCellParts;
-    static constexpr int kDispFile = kDispCells + kScopeCols;   // 2.4.9: then the letters of the file name
+    static constexpr int kDigiParts = 5, kDispDigi = kDispCells + kScopeCols;   // 2.8: then the DIGI column
+    static constexpr int kDispFile = kDispDigi + trk::kViewRows * kDigiParts;   // 2.4.9: then the letters of the file name
     static constexpr int kDispLib = kDispFile + kFileChars;     // 2.6: ... and of the library name
     static constexpr int kDispItems = kDispLib + kFileChars;
     static constexpr float kDispPerSecond = 900.0f, kDispBurst = 4.0f;
@@ -2944,6 +3624,7 @@ private:
     {
         if (item >= kDispLib) return libChar0_ + item - kDispLib;
         if (item >= kDispFile) return fileChar0_ + item - kDispFile;
+        if (item >= kDispDigi) return digi0_[(item - kDispDigi) % kDigiParts] + (item - kDispDigi) / kDigiParts;
         if (item >= kDispCells) return kScope0 + item - kDispCells;
         static const int part0[kCellParts] = { kTrkNote0, kTrkI0, kTrkWfx0, kTrkHi0, kTrkLo0 };
         return part0[item % kCellParts] + item / kCellParts;
@@ -3241,21 +3922,81 @@ private:
 
     trk::Pattern      pattern_;
     trk::InsBank      bank_;       // 2.2 instruments (before files_, whose thread reads them)
+    trk::DigiBank     digis_;     // 2.8 sounds of the DIGI column (before files_ as well)
+    trk::DigiVoice    digi_;
+    static constexpr float kDigiLevel = 0.24f;
+    int      mixerIdx_ = -1, mix0_ = -1;                   // 2.8 mixer: shown or not, four volumes in %
+    int      mixKeep_[trk::kCols] = { 100, 100, 100, 100 };
+    float    colGain_[trk::kCols] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    std::atomic<bool> mixFromState_{ false };              // the state just loaded has its own mixer values
+    int      trkKeep_ = 1;                                // 2.8.1: the Tracker switch, kept when a preset is loaded
+    bool     hasMusic_ = false;                            // 2.8.1: something in the tracker, see musicTick()
+    int      blankAt_ = 0, blankRun_ = 0;
+    static constexpr int kDigiChars = 8;
+    int      digi0_[7] = {}, curDigiIdx_ = -1, digiBoxIdx_ = -1, digiChar0_ = -1;
+    int      digiFx_ = 0, digiVal_ = 0, digiCol_ = 0;      // effect of the playing row, the column's last sound
+    float    digiSlide_ = 0.0f;
+    int      digiTapLast_[trk::kViewRows] = {}, digiNumLast_[trk::kViewRows] = {};
     trk::FileWorker   files_;     // 2.1: after pattern_, so its thread stops before the pattern goes
     int               uiFile_ = -1;
     int               fileMsgHold_ = 0, fileMsgPending_ = 0, trkBlockFrames_ = 0;   // 2.1.2
+    int               fileDelIdx_ = -1, fileDelAskIdx_ = -1, fileOwnIdx_ = -1;          // 2.9: DEL of pattern files
+    int               fileDelLast_ = 0, fileDelFile_ = -1;
+    bool              fileDelBase_ = true, fileDelOpen_ = false;
+    // 2.9: UNDO of the tracker cells (the MPC's own undo only knows parameters). A fixed ring of the last
+    // kUndoMax edits: which pattern, row and column, and what the cell held before. Turning one knob on
+    // one cell is one step (merged until the cursor moves). Cleared when a song or pattern is loaded.
+    // kind: a cell, CLEAR PATTERN (slot, from clearSnap_), CLEAR SONG (from clearSnap_), or a clear whose
+    // snapshot a later clear has overwritten (skipped by UNDO).
+    enum { kStepCell = 0, kStepPattern, kStepSong, kStepDead };
+    struct UndoStep { uint8_t slot = 0, row = 0, voice = 0, knob = 0, kind = kStepCell; trk::Cell old; };
+    static constexpr int kUndoMax = 64;
+    UndoStep          undo_[kUndoMax];
+    int               undoNext_ = 0, undoCount_ = 0;
+    bool              undoMerge_ = false;
+    int               tapUndoIdx_ = -1, undoAvailIdx_ = -1, tapRecIdx_ = -1;
+    int               clearAskIdx_ = -1, clearPatIdx_ = -1, clearUsedIdx_ = -1;          // 2.9: CLEAR THE GRID?
+    std::unique_ptr<trk::SongData> clearSnap_;   // the patterns before the last CLEAR (one; older ones die)
+    int               clrAge_ = 1 << 30;         // samples since the last CLR tap
+    bool              clrPushed_ = false;        // that tap put a step on the UNDO list
+    int               clrCount_ = 0;             // undoCount_ right after it
+    bool              clearBase_ = true;
+    bool              clearAsked_ = false;       // "Clear Ask" = 1 was set by the plugin (a double tap)
+    // 2.9 live recording: row position at the block's first sample and per sample, the MIDI event's
+    // sample, and a note played just before its row starts (the tracker leaves it out once)
+    double            liveRowPos_ = 0.0, liveRowInc_ = 0.0;
+    int               midiFrame_ = 0;
+    long long         liveSkipRow_ = -1;
+    int               liveSkipCol_ = -1;
+    int               liveNote_ = -1, liveNoteCol_ = 0;   // the note recorded live last (for its note off)
+    long long         liveNoteRow_ = 0;
+    int               undoTapLast_ = 0, recTapLast_ = 0;
+    bool              undoBase_ = true;
     static constexpr int kNumTog = kTrkTogLast - kTrkTog0 + 1;                     // 2.1.3
     int               togLast_[kNumTog] = {};
     bool              togPressed_[kNumTog] = {}, togBaseline_ = true, fileBaseline_ = true;
     trk::SongData     trkStage_;                // a loaded song (2.4; pattern 1 only before), waiting for reset()
     int               trkStageEdit_ = 0;
     std::atomic<bool> trkStagePending_{ false };
+    static constexpr float kFileWaitSeconds = 6.0f;              // 2.8.3: the saved pattern file, see trkFileSync
+    char              fileStage_[trk::FileWorker::kNameLen] = {}, fileWant_[trk::FileWorker::kNameLen] = {};
+    std::atomic<bool> fileStagePending_{ false };
+    int               fileWantLeft_ = 0;
+    // 2.7: the tempo the song was made for, in 1/100 BPM, 0 = unknown (the project is saved on another thread)
+    static constexpr int kBpmChars = 6;
+    std::atomic<int> songTempo_{ 0 };
+    int      trkStageTempo_ = 0, saveTempo_ = 0, bpmLookIdx_ = -1, bpmChar0_ = -1;
+    float    hostTempo_ = 0.0f;                 // the MPC's, in 1/100 BPM, 0 = not told
+    // 2.7.1: the length of the MPC's sequence (seqTick) and the blinking of red frames
+    int      barsLookIdx_ = -1, blinkTick_ = 25;
+    bool     blinkDark_ = false, seqRun_ = false, cycleBad_ = false;
+    double   cycleLen_ = 0.0, cycleEnd_ = 0.0, seqLen_ = 0.0, seqEnd_ = 0.0, seqExpect_ = 0.0;
     // 2.4 song mode (parameters appended after the MPE monitor)
     int      patIdx_ = -1, songIdx_ = -1, posPatIdx_ = -1;
     int      uiPat_ = 0, uiSong_ = 0, uiPosPat_ = 0;
     int      playSlot_ = -1, playPos_ = -1;
     int      songTog0_ = -1, barsIdx0_ = -1;   // 2.4.1: 6 title bar arrows, 3 bar digits
-    static constexpr int kHelpTopics = 21;     // 2.4.5: art/help_page.py NUM_TOPICS (0 = intro, 1..20 topics)
+    static constexpr int kHelpTopics = 23;     // art/help_page.py NUM_TOPICS (0 = intro, 1..22 topics; 2.7: BPM, 2.8: DIGI added last)
     static constexpr int kInsHelpTopics = 17;  // 2.6: art/instr_help.py NUM_TOPICS
     int      libBankIdx_ = -1, userIdx_ = -1, libSaveIdx_ = -1, libMsgIdx_ = -1, libChar0_ = -1;   // 2.6: USER bank
     int      libDelIdx_ = -1, delAskIdx_ = -1, libDelLast_ = 0;
@@ -3263,6 +4004,8 @@ private:
     int      libSaveLast_ = 0, libBankLast_ = -1, libTarget_ = 1, libPend_ = 0, libHold_ = 0;
     int      testLightIdx_ = -1, insHelpIdx_ = -1, testLight_ = 0;
     int      helpIdx_ = -1, helpTapIdx_ = -1, helpTopicIdx_ = -1, helpPrev_ = -1;
+    int      peekFile_ = -1;                     // 2.8.2: the file LOAD asks about
+    bool     loadFresh_ = false;                 //        the running LOAD replaces everything
     int      loadAskIdx_ = -1, loadTog0_ = -1;   // 2.4.3: "load this file?"
     int      libIdx_ = -1, libTog0_ = -1, libTogLast_[3] = {};   // 2.4.3: instrument library (prev, next, load)
     int      keymapIdx_ = -1, allOctave_ = 1;  // 2.4.2: DRUMS keymap page; octave of the "All" kit played last

@@ -8,11 +8,12 @@ WaveChip64 song
 #     (or of the drive WaveChip64 is installed on).
 #  2. TRACKER page: pick the file with the arrows under PATTERN FILE, tap LOAD.
 #  3. Make the MPC sequence at least as long as BARS in the title bar says (here 12 bars),
-#     switch TRACKER on and press PLAY on the MPC.
+#     check that TRACKER is ON (green) and press PLAY on the MPC.
 #
 #  THE PARTS OF A SONG FILE
 #  rows/beat 4      rows per beat: 2, 3, 4, 6 or 8. With 4 every row is a 1/16 note and
 #                   one pattern (64 rows) lasts 4 bars.
+#  bpm 125          the tempo of the song, shown on the TRACKER page (set it on the MPC yourself).
 #  chip 6581        6581 or 8580: the filter character of the sound chip.
 #  order 01 02 02   the patterns in playing order (hex 01-40, up to 64 positions).
 #  loop 01          after the last position the song goes on at this position (hex, 00 = start).
@@ -35,6 +36,7 @@ WaveChip64 song
 #  Drums and bass take turns on one voice here (voice 3), as in 8-bit game music.
 # =====================================================================================
 rows/beat 4
+bpm 125
 chip 6581
 order 01 02 02
 loop 01

@@ -11,6 +11,8 @@ Tracker and Track Rec switches, the page buttons 00/10/20/30, the note-off and
 clear buttons and the rows-per-beat and edit-step read-outs. The four editing
 knobs (Note, Cell Wave, Effect, Fx Value) are ordinary kit knobs in the right
 column; the other Q-Links of the page (ui.json) have no picture.
+2.8 mixer: a tap on a column head flips "Mixer"; while it is on, a picture of the same knob tray and
+the four volume knobs (Q-Link column 2) lie over the editing knobs.
 
 make_pixel_art.main() writes the images; patch_tui.py places them.
 Keep the numbers here in step with src/tracker.h (kNumNotes, kNumWaves, kNumFx,
@@ -25,14 +27,28 @@ MIDI_LOW = 12
 
 # ---- layout (page pixels) ----
 ROWNUM_X, ROWNUM_W = 20, 50
-VOICE_X, VOICE_W = [84, 364, 644], 260
+# 2.8: a fourth column (DIGI) beside the voices: the letters are as big as before, the gaps smaller
+VOICE_X, VOICE_W = [84, 304, 524], 208
 # x offset in the voice, width (2.2: the instrument digit between note and waveform)
-SEGS = {"note": (0, 66), "ins": (66, 30), "wfx": (96, 94), "hi": (190, 34), "lo": (224, 36)}
+SEGS = {"note": (0, 62), "ins": (62, 26), "wfx": (88, 82), "hi": (170, 20), "lo": (190, 18)}
+FX_AT = 146                                       # where the effect digit's part of "wfx" begins (help_page.py)
+DIGI_X, DIGI_W = 750, 152
+DIGI_COL = (255, 165, 70)
+DIGI_SEGS = {"note": (4, 62), "num": (68, 24), "fx": (92, 20), "hi": (112, 18), "lo": (130, 18)}
+DIGI_NUM_TAP = (54, 44)                           # tap area of the number
+DIGI_GLYPH_W, DIGI_GLYPH_H, DIGI_CHARS = 12, 16, 8
 INS_COL = (255, 127, 232)
 INS_CHARS = ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"     # 2.5: 35 instruments (src/instrument.h insChar)
 NUM_INS = len(INS_CHARS)
-ROW_Y0, ROW_H = 74, 28
-HEAD_Y = 50
+ROW_Y0, ROW_H = 94, 27                            # 2.9: 1 px tighter, room for the big column heads
+# 2.8: the column heads are buttons (they open the mixer) and show the volume of the column
+HEADS = [("VOICE 1", VOICE_X[0], VOICE_W, "Vol Voice 1"), ("VOICE 2", VOICE_X[1], VOICE_W, "Vol Voice 2"),
+         ("VOICE 3", VOICE_X[2], VOICE_W, "Vol Voice 3"), ("DIGI", DIGI_X, DIGI_W, "Vol Digi")]
+HEAD_TAP_Y, HEAD_TAP_H = 44, 48                  # 2.9: the heads are buttons of 48 px (were 32)
+VOL_W, VOL_H = 50, 16
+HEAD_BTN_Y, HEAD_BTN_H = 45, 46                  # the drawn button inside the tap area
+HEAD_Y = HEAD_BTN_Y + 8                           # the names and the volume
+HEAD_BAR_Y, HEAD_BAR_H = HEAD_BTN_Y + HEAD_BTN_H - 14, 5   # the level bar under them
 PANEL = (12, 42, 904, 490)                       # x, y, w, h of the dark "screen" behind the table
 # 2.1.2: the four editing knobs sit higher (KNOB_Y), so the toolbar runs across the whole page
 KNOB_Y = [53, 173, 293, 413]                      # centred between the title bar and the toolbar
@@ -40,26 +56,34 @@ KNOB_X = 975                                      # 8 px left of the grid, so th
 COL4_RECT = "970 48 288 477"                      # Q-Link area and tray of the knobs, 5 px around
 TOOL_LABEL_Y, TOOL_Y, TOOL_H = 538, 556, 48       # 2.3: 48 px high (SDK 1.2 touch minimum; was 40)
 SEG_W = 60
-TOGGLES = {"Tracker": 16, "Track Rec": 152}      # x of the OFF button; ON follows at +SEG_W+4
+TOGGLES = {"Tracker": 16, "Track Rec": 228}      # x of the OFF button; ON follows at +SEG_W+4 (2.9: REC .. CLR +76)
 PAGE_X, PAGE_W = [288, 344, 400, 456], 52        # 2.0-2.2: page buttons (since 2.2.1 page = Q-Link only)
 # 2.2.1: the current instrument in their place: arrows and a box ("--", 01..0F)
-CUR_ARROW_X = {1: 288, 2: 456}
-CUR_BOX = (344, 108)
-INS_TAP = (58, 44)                                # x offset in the voice, width: tap area of the pink digit
+CUR_ARROW_X = {1: 300, 2: 468}               # 2.9: REC is one button now
+CUR_BOX = (356, 108)
+INS_TAP = (52, 42)                                # x offset in the voice, width: tap area of the pink digit
 # 2.2.1: the page buttons stand in a column between the table and the knobs, with arrows above
 # (previous page) and below (next page)
 VPAGE_X, VPAGE_W, VPAGE_H = 920, 48, 52             # 2.3: 48 wide (was 46)
 VPAGE_Y = [129, 216, 303, 390]                    # even gaps of 35 px between the arrows
 VARROW_Y, VARROW_H = {1: 50, 2: 478}, 44          # 1 = up (previous page), 2 = down (next page)
-ACT_X = {1: 520, 2: 584}                          # Trk Action 1 = note off "===", 2 = clear "CLR"
-SPEED_BOX = (656, 64)
+ACT_X = {1: 532, 2: 596, 3: 660}                  # 3 = UNDO (2.9)                          # Trk Action 1 = note off "===", 2 = clear "CLR"
+SPEED_BOX = (152, 64)                             # 2.9: beside TRACKER (playing, not entering)
 STEP_BOX = (732, 56)
+# 2.9: three fields behind the toolbar: playing (light), entering notes (dark), files (light), x0..x1
+FIELD_Y0, FIELD_Y1 = 534, 617
+FIELDS = [(12, 222, "light"), (224, 794, "dark"), (796, 1270, "light")]
+FIELD_COLS = {"light": ((74, 62, 150), (120, 106, 200), (44, 34, 100)),   # fill, top edge, bottom edge
+              "dark": ((24, 18, 58), (52, 42, 110), (12, 9, 30))}
+DIVIDER = (924, 1266, 525)                        # x0, x1, y: a line between the knob tray and PATTERN FILE
 # 2.1: pattern files - name of the selected file (MPC text, a Value label on "Pat File") in a box
 # whose frame shows the result (File Msg), arrows (File Step 1 / 2, 2.1.1), LOAD and SAVE
 # (File Action 1 / 2)
-FILE_ARROW_X, FILE_ARROW_W = {1: 800, 2: 1060}, 52
-FILE_BOX = (856, 200)
-FILE_ACT_X, FILE_ACT_W = {1: 1120, 2: 1186}, 60
+FILE_ARROW_X, FILE_ARROW_W = {1: 800, 2: 1044}, 52   # 52: the width of the other arrows (same picture)
+FILE_ARROW2_W = 44                                # 2.9: the file arrows are narrower (DEL beside SAVE)
+FILE_BOX = (848, 192)
+FILE_ACT_X, FILE_ACT_W = {1: 1092, 2: 1152, 3: 1212}, 56   # LOAD, SAVE, 2.9: DEL (own files only)
+DEL_COL, DEL_GREY = (255, 90, 90), (110, 100, 150)
 FILE_MSG_COLS = [(90, 80, 170), (250, 225, 90), (110, 230, 110), (95, 247, 255), (255, 90, 90), (255, 90, 90)]
 # 2.4 song mode, since 2.4.1 in the title bar left and right of "TRACKER": each value in a box
 # (x, width) with arrows on both sides, and the bars the MPC sequence needs (three digit strips)
@@ -72,13 +96,19 @@ TITLE_ARROWS = [("Pat Prev", -1, "Tap Pat Prev", 14), ("Pat Next", 1, "Tap Pat N
                 ("PosPat Prev", -1, "Tap PosPat Prev", 742), ("PosPat Next", 1, "Tap PosPat Next", 878)]
 BARS_BOX = (214, 120)                             # x, width: "nnn BARS"
 BARS_DIGIT_X, BARS_DIGIT_W = [222, 236, 250], 14
+# 2.7: the song's tempo right of => END: a box whose frame compares it with the MPC's tempo ("Bpm Look":
+# grey unknown, green exact, yellow close, red off) and six character strips ("Bpm Char 1..6")
+BPM_BOX = (928, 130)
+BPM_CHAR_X, BPM_CHAR_W, BPM_GLYPHS = 933, 12, " 0123456789.-"
+BPM_COLS = [(110, 96, 180), (96, 235, 120), (255, 215, 60), (255, 90, 90), (110, 40, 70)]   # last: red, blinking
+EDIT_TITLE_X = 1160                               # centre of "EDIT CELL", right of that box
 SLOTS, ORDER_MAX = 64, 64                         # src/tracker.h kSlots, kOrderMax
-TABLE_RECT = "10 64 904 468"                     # Q-Link highlight areas (patch_tui.py), 10 px around
-TOOLBAR_RECT = "10 550 784 60"                    # column 1: Tracker, Track Rec, Rows/Beat, Trk Page
-FILE_RECT = "794 550 458 60"                      # column 3: Pat File
+TABLE_RECT = "10 42 904 490"                     # Q-Link highlight areas (patch_tui.py), 10 px around
+TOOLBAR_RECT = "10 532 784 87"   # 2.9: the whole field with its labels                    # column 1: Tracker, Track Rec, Rows/Beat, Edit Step
+FILE_RECT = "794 532 478 87"                      # column 3: Pat File (2.9: to DEL)
 # 2.1.1: touching these areas selects the Q-Link column (the MPC only does that for controls that
 # carry a "Q-Link" action): name, x y w h, parameter whose column it selects
-QLINK_ZONES = [("Zone Tools", TOOLBAR_RECT, "Tracker"), ("Zone Table", TABLE_RECT, "Edit Row"),
+QLINK_ZONES = [("Zone Tools", TOOLBAR_RECT, "Tracker"), ("Zone Table", TABLE_RECT, "Note"),
                ("Zone File", FILE_RECT, "Pat File")]
 
 # ---- colours ----
@@ -101,7 +131,7 @@ KEY_NAMES = ["C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "
 WAVE_NAMES = ["...", "TRI", "SAW", "PUL", "NOI", "T+S", "T+P", "S+P", "TSP"]
 HEX = "0123456789ABCDEF"
 SCALE = 3                                         # 5 x 7 font at 3x: 15 x 21 px letters
-TEXT_Y = 4
+TEXT_Y = 3                                        # 2.9: centred in the 27 px rows
 
 
 def note_text(n):
@@ -129,22 +159,23 @@ def _cell(part, variant):
     return c
 
 
-PLAY_BAR = (VOICE_X[0], VOICE_X[2] + VOICE_W - VOICE_X[0])   # x, width
+PLAY_BAR = (VOICE_X[0], DIGI_X + DIGI_W - VOICE_X[0])   # x, width
 
 
 def row_look_frames():
-    """8 frames: cursor (0 none, 1..3 voice) + 4 x playing."""
+    """10 frames: cursor (0 none, 1..3 voice, 4 DIGI) + 5 x playing."""
     frames = []
-    for look in range(8):
+    for look in range(10):
         c = a.Canvas(PLAY_BAR[1], ROW_H)
-        if look & 4:
+        if look >= 5:
             c.rect(0, 1, PLAY_BAR[1], ROW_H - 2, PLAY_BG)
             c.rect(0, 1, PLAY_BAR[1], 2, PLAY_EDGE)
             c.rect(0, ROW_H - 3, PLAY_BAR[1], 2, PLAY_EDGE)
-        if look & 3:
-            x = VOICE_X[(look & 3) - 1] - PLAY_BAR[0]
-            c.rect(x, 0, VOICE_W, ROW_H, a.WHITE)
-            c.rect(x + 2, 2, VOICE_W - 4, ROW_H - 4, PLAY_BG if look & 4 else CURSOR_BG)
+        if look % 5:
+            x = (VOICE_X + [DIGI_X])[look % 5 - 1] - PLAY_BAR[0]
+            w = DIGI_W if look % 5 == 4 else VOICE_W
+            c.rect(x, 0, w, ROW_H, a.WHITE)
+            c.rect(x + 2, 2, w - 4, ROW_H - 4, PLAY_BG if look >= 5 else CURSOR_BG)
         frames.append(c)
     return frames
 
@@ -160,7 +191,7 @@ def note_frames():
         for n in range(NUM_NOTES):
             c = _cell("note", variant)
             col = (DIM_ON if lit else DIM) if n == 0 else OFF_COL if n == 1 else NOTE_COL
-            _txt(c, 9, note_text(n), col)
+            _txt(c, 4, note_text(n), col)
             frames.append(c)
     return frames
 
@@ -173,7 +204,7 @@ def wfx_frames():
             for fx in range(NUM_FX):
                 c = _cell("wfx", variant)
                 _txt(c, 4, WAVE_NAMES[wave], (DIM_ON if lit else DIM) if wave == 0 else WAVE_COL)
-                _txt(c, 4 + 4 * 6 * SCALE, "." if fx == 0 else str(fx), (DIM_ON if lit else DIM) if fx == 0 else FX_COL)
+                _txt(c, 62, "." if fx == 0 else str(fx), (DIM_ON if lit else DIM) if fx == 0 else FX_COL)
                 frames.append(c)
     return frames
 
@@ -185,14 +216,14 @@ def ins_frames():
         lit = variant != 0
         for i in range(NUM_INS):
             c = _cell("ins", variant)
-            _txt(c, 8, INS_CHARS[i], (DIM_ON if lit else DIM) if i == 0 else INS_COL)
+            _txt(c, 4, INS_CHARS[i], (DIM_ON if lit else DIM) if i == 0 else INS_COL)
             frames.append(c)
     return frames
 
 
 def digit_frames(part):
     frames = []
-    x = 17 if part == "hi" else 1
+    x = 4 if part == "hi" else 2
     for variant in range(VARIANTS):
         lit = variant != 0
         for d in range(NUM_DIGITS):
@@ -200,6 +231,95 @@ def digit_frames(part):
             _txt(c, x, "." if d == 16 else HEX[d], (DIM_ON if lit else DIM) if d == 16 else VAL_COL)
             frames.append(c)
     return frames
+
+
+def digi_files():
+    """2.8: the DIGI column: number of the sound, effect, value digit (nothing without an effect), and the
+    box at INSTRUMENT while the cursor is in the column (frame 0 = clear, the pink one shows)."""
+    num, fx, val = [], [], []
+    for i in range(NUM_INS):
+        c = a.Canvas(DIGI_SEGS["num"][1], ROW_H)
+        _txt(c, 4, INS_CHARS[i], DIM if i == 0 else DIGI_COL)
+        num.append(c)
+    for i in range(NUM_FX):
+        c = a.Canvas(DIGI_SEGS["fx"][1], ROW_H)
+        if i:
+            _txt(c, 2, str(i), FX_COL)
+        fx.append(c)
+    for d in range(NUM_DIGITS):
+        c = a.Canvas(DIGI_SEGS["hi"][1], ROW_H)
+        if d < 16:
+            _txt(c, 2, HEX[d], VAL_COL)
+        val.append(c)
+    w = CUR_BOX[1]
+    box = a.Canvas(w, TOOL_H)
+    box.rect(0, 0, w, TOOL_H, DIGI_COL)
+    box.rect(3, 3, w - 6, TOOL_H - 6, SCREEN)
+    a.draw_text(box, DIGI_NUM_AT[0] - 60 - CUR_BOX[0], DIGI_NUM_AT[1] + 1 - TOOL_Y, "DIGI", 2, DIGI_COL)
+    glyphs = []
+    for ch in FILE_GLYPHS:
+        c = a.Canvas(DIGI_GLYPH_W, DIGI_GLYPH_H)
+        if ch != " ":
+            a.draw_text(c, 1, 1, ch, 2, DIGI_COL)
+        glyphs.append(c)
+    return [("trk_dnum.png", num), ("trk_dfx.png", fx), ("trk_dval.png", val), ("trk_digibox.png", [a.Canvas(w, TOOL_H), box]),
+            ("trk_digiglyph.png", glyphs), ("trk_tapdigi.png", [tap_area(DIGI_W, ROW_H)]),
+            ("trk_tapdnum.png", [tap_area(DIGI_NUM_TAP[1], ROW_H)])]
+
+
+DIGI_NUM_AT = (CUR_BOX[0] + (CUR_BOX[1] - 72) // 2 + 60, TOOL_Y + 7)      # the number after "DIGI"
+DIGI_NAME_AT = (CUR_BOX[0] + (CUR_BOX[1] - 96) // 2, TOOL_Y + 25)
+
+
+def volume_frames():
+    """2.8: the volume in a column head, 0..100 %: dim at 100, yellow below, red OFF at 0."""
+    frames = []
+    for v in range(101):
+        c = a.Canvas(VOL_W, VOL_H)
+        text = "OFF" if v == 0 else "%d%%" % v
+        a.draw_text(c, VOL_W - 12 * len(text), 1, text, 2, OFF_COL if v == 0 else FX_COL if v < 100 else DIM_ON)
+        frames.append(c)
+    return frames
+
+
+def _crop(c, x, y, w, h):
+    out = a.Canvas(w, h)
+    out.px = [row[x:x + w] for row in c.px[y:y + h]]
+    return out
+
+
+MIX_TITLE = (1062, 0, 1280 - 1062, 42)            # the part of the title bar with "EDIT CELL" / "MIXER"
+
+
+def mixer_files():
+    """The knob tray and the title of the same background, with the names of the mixer."""
+    bg = background(mixer=True)
+    return [("trk_mix_tray.png", [_crop(bg, *(int(v) for v in COL4_RECT.split()))]),
+            ("trk_mix_title.png", [_crop(bg, *MIX_TITLE)]), ("trk_mix_vol.png", volume_frames()),
+            ("trk_taphead.png", [tap_area(VOICE_W, HEAD_TAP_H)]), ("trk_tapheadd.png", [tap_area(DIGI_W, HEAD_TAP_H)]),
+            ("trk_headbar.png", head_bar_frames(VOICE_W, VOICE_COLS[0])), ("trk_headbar2.png", head_bar_frames(VOICE_W, VOICE_COLS[1])),
+            ("trk_headbar3.png", head_bar_frames(VOICE_W, VOICE_COLS[2])), ("trk_headbard.png", head_bar_frames(DIGI_W, DIGI_COL)),
+            ("trk_headlit.png", head_lit_frames(VOICE_W)), ("trk_headlitd.png", head_lit_frames(DIGI_W))]
+
+
+def head_bar_frames(w, col):
+    """2.9: the level bar in a column head, 0..100 %."""
+    bw = w - 24
+    frames = []
+    for v in range(101):
+        c = a.Canvas(bw, HEAD_BAR_H)
+        c.rect(0, 0, bw * v // 100, HEAD_BAR_H, col)
+        frames.append(c)
+    return frames
+
+
+def head_lit_frames(w):
+    """2.9: on "Mixer": nothing, or a white frame inside the head while the mixer is open."""
+    lit = a.Canvas(w - 4, HEAD_BTN_H)
+    lw = w - 4
+    for r in ((0, 0, lw, 4), (0, HEAD_BTN_H - 4, lw, 4), (0, 0, 4, HEAD_BTN_H), (lw - 4, 0, 4, HEAD_BTN_H)):
+        lit.rect(*r, a.WHITE)
+    return [a.Canvas(w - 4, HEAD_BTN_H), lit]
 
 
 def rownum_frames(i):
@@ -242,9 +362,25 @@ def lit_button(w, text, light, face, dark):
     return c
 
 
+REC_RED = (255, 40, 40)
+
+
+def rec_button(on):
+    """2.9: REC is one button. Off: a plain button. On: dark red face, bright red frame and letters."""
+    if not on:
+        return button(SEG_W, "REC", False)
+    c = a.Canvas(SEG_W, TOOL_H)
+    c.rect(0, 0, SEG_W, TOOL_H, REC_RED)
+    c.rect(3, 3, SEG_W - 6, TOOL_H - 6, (70, 6, 14))
+    a.draw_text_centred(c, SEG_W // 2, (TOOL_H - 14) // 2, "REC", 2, REC_RED)
+    return c
+
+
 def toggle_frames(param):
     """16 detent steps of Tracker / Track Rec (step k: OFF lit when k is even)."""
     frames = []
+    if param == "Track Rec":                      # 2.9: one button
+        return [rec_button(k % 2 == 1) for k in range(16)]
     on_text = "REC"
     for k in range(16):
         c = a.Canvas(2 * SEG_W + 4, TOOL_H)
@@ -317,6 +453,40 @@ def bars_digit_frames():
     return frames
 
 
+def bpm_box_frames():
+    frames = []
+    for i, col in enumerate(BPM_COLS):
+        c = a.Canvas(BPM_BOX[1], HEAD_BOX_H)
+        c.rect(0, 0, BPM_BOX[1], HEAD_BOX_H, col)
+        c.rect(3, 3, BPM_BOX[1] - 6, HEAD_BOX_H - 6, SCREEN)
+        a.draw_text(c, BPM_CHAR_X - BPM_BOX[0] + 6 * BPM_CHAR_W + 8, (HEAD_BOX_H - 14) // 2, "BPM", 2, BEAT_COL if i else col)
+        frames.append(c)
+    return frames
+
+
+def bars_box_frames():
+    """2.7.1: "BARS" with the same frames ("Bars Look"); unknown = the violet frame it always had."""
+    frames = []
+    for i, col in enumerate(BPM_COLS):
+        c = a.Canvas(BARS_BOX[1], HEAD_BOX_H)
+        c.rect(0, 0, BARS_BOX[1], HEAD_BOX_H, col if i else a.LBLUE)
+        c.rect(3, 3, BARS_BOX[1] - 6, HEAD_BOX_H - 6, SCREEN)
+        a.draw_text(c, BARS_DIGIT_X[-1] + BARS_DIGIT_W + 8 - BARS_BOX[0], (HEAD_BOX_H - 14) // 2, "BARS", 2, BEAT_COL)
+        frames.append(c)
+    return frames
+
+
+def bpm_char_frames():
+    frames = []
+    for ch in BPM_GLYPHS:
+        c = a.Canvas(BPM_CHAR_W, 20)
+        c.rect(0, 0, BPM_CHAR_W, 20, SCREEN)
+        if ch != " ":
+            a.draw_text(c, 1, 3, ch, 2, BPM_COLS[0] if ch == "-" else a.WHITE)
+        frames.append(c)
+    return frames
+
+
 # 2.4.9: the file name, two lines of 15 letters, each a film strip on "File Char 1..30" (the plugin
 # writes them; MPC text could show an old name). Order as kFileGlyphs in src/WaveChip64.cpp.
 FILE_GLYPHS = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.,:()+&'!#/?"
@@ -367,10 +537,10 @@ def filebox_frames():
     return frames
 
 
-def arrow_button(direction, on):
+def arrow_button(direction, on, w=FILE_ARROW_W):
     """2.1.2: visible arrow buttons (the MPC ignored taps on the invisible ones of 2.1.1)."""
-    c = a.pixel_button(FILE_ARROW_W, TOOL_H, on)
-    cx, cy = FILE_ARROW_W // 2, TOOL_H // 2
+    c = a.pixel_button(w, TOOL_H, on)
+    cx, cy = w // 2, TOOL_H // 2
     for k in range(9):                            # a filled triangle, 9 px deep
         x = cx - 4 + k if direction > 0 else cx + 4 - k
         h = 2 * (8 - k) + 1
@@ -423,6 +593,12 @@ def files():
     for act, text in ((1, "LOAD"), (2, "SAVE")):
         out.append(("trk_file%d_on.png" % act, [button(FILE_ACT_W, text, True)]))
         out.append(("trk_file%d_off.png" % act, [button(FILE_ACT_W, text, False)]))
+    out.append(("trk_filedel.png", [button(FILE_ACT_W, "DEL", False, DEL_COL)]))      # 2.9
+    out.append(("trk_filedel_grey.png", [button(FILE_ACT_W, "DEL", False, DEL_GREY)]))
+    out.append(("trk_undo.png", [button(SEG_W, "UNDO", False)]))                    # 2.9
+    out.append(("trk_undo_grey.png", [button(SEG_W, "UNDO", False, DEL_GREY)]))
+    for step, direction in ((1, -1), (2, 1)):
+        out.append(("trk_farrow%d_off.png" % step, [arrow_button(direction, False, FILE_ARROW2_W)]))
     for step, direction in ((1, -1), (2, 1)):
         out.append(("trk_arrow%d_on.png" % step, [arrow_button(direction, True)]))
         out.append(("trk_arrow%d_off.png" % step, [arrow_button(direction, False)]))
@@ -440,26 +616,35 @@ def files():
     out.append(("trk_tarrow1_off.png", [title_arrow(-1)]))            # 2.4.1
     out.append(("trk_tarrow2_off.png", [title_arrow(1)]))
     out.append(("trk_bars_digit.png", bars_digit_frames()))
+    out.append(("trk_bpm_box.png", bpm_box_frames()))                 # 2.7
+    out.append(("trk_bars_box.png", bars_box_frames()))               # 2.7.1
+    out.append(("trk_bpm_char.png", bpm_char_frames()))
+    out += digi_files()                                               # 2.8
+    out += mixer_files()
     return out
 
 
-def background():
+def background(mixer=False):
     """bg_tracker.png: dark screen with the column heads, toolbar labels, captions of the knobs."""
     c = a.Canvas(a.W, a.H, a.BLUE)
     px, py, pw, ph = PANEL
     c.rect(px, py, pw, ph, SCREEN_EDGE)
     c.rect(px + 3, py + 3, pw - 6, ph - 6, SCREEN)
-    for x in (VOICE_X[0] - 8, VOICE_X[1] - 10, VOICE_X[2] - 10):   # thin column lines
+    for x in [v - 8 for v in VOICE_X + [DIGI_X]]:   # thin column lines
         c.rect(x, py + 6, 2, ph - 12, (40, 32, 92))
-    a.draw_text(c, ROWNUM_X + 6, HEAD_Y, "ROW", 2, ROWNUM_COL)
-    for v in range(VOICES):
-        a.draw_text_centred(c, VOICE_X[v] + VOICE_W // 2, HEAD_Y, "VOICE %d" % (v + 1), 2, VOICE_COLS[v])
+    a.draw_text(c, ROWNUM_X + 6, HEAD_Y + 6, "ROW", 2, ROWNUM_COL)
+    for (text, x, w, _p), col in zip(HEADS, VOICE_COLS + [DIGI_COL]):           # 2.8: a button each
+        # 2.9: a raised button in the column's colour, the name, the volume (a strip) and a level bar (a strip)
+        b = a.pixel_button(w - 4, HEAD_BTN_H, False)
+        for r in ((0, 0, w - 4, 2), (0, HEAD_BTN_H - 2, w - 4, 2), (0, 0, 2, HEAD_BTN_H), (w - 6, 0, 2, HEAD_BTN_H)):
+            b.rect(*r, col)
+        a.draw_text(b, 10, HEAD_Y - HEAD_BTN_Y, text, 2, col)
+        b.rect(10, HEAD_BAR_Y - HEAD_BTN_Y, w - 24, HEAD_BAR_H, (40, 32, 92))
+        a.blit(c, b, x + 2, HEAD_BTN_Y)
     labels = [(TOGGLES["Tracker"], "TRACKER"), (TOGGLES["Track Rec"], "REC"), (CUR_ARROW_X[1], "INSTRUMENT"),
               (ACT_X[1], "EDIT"), (SPEED_BOX[0], "R/B"), (STEP_BOX[0], "STEP"),
               (FILE_ARROW_X[1], "PATTERN FILE")]
-    for x, t in labels:
-        a.draw_text(c, x + 2, TOOL_LABEL_Y, t, 2, a.CYAN, a.SHADOW)
-    c.titles = [(PANEL[0] + PANEL[2] // 2, "TRACKER", 0), (KNOB_X + a.SLOT_W // 2, "EDIT CELL", 1)]
+    c.titles = [(PANEL[0] + PANEL[2] // 2, "TRACKER", 0), (EDIT_TITLE_X, "MIXER" if mixer else "EDIT CELL", 1)]
     # 2.1.2: a shorter tray for the knobs (they sit higher, the toolbar runs below them)
     tx, ty, tw, th = (int(v) for v in COL4_RECT.split())
     a.tray(c, tx, ty, tw, th)
@@ -468,14 +653,29 @@ def background():
     soft = {tuple(cc) for cc in a.SHADES + [a.BLUE, a.TRAY, a.SHADOW]}
     master_frame.subtle_plates(d, soft, 1.0)
     d = a.draw_titles(d)
+    # 2.9: the toolbar fields and the divider, drawn after the plates so their colours stay; then the labels
+    for x0, x1, kind in FIELDS:
+        fill, hi, lo = FIELD_COLS[kind]
+        d.rect(x0, FIELD_Y0, x1 - x0, FIELD_Y1 - FIELD_Y0, (10, 8, 24))
+        d.rect(x0 + 2, FIELD_Y0 + 2, x1 - x0 - 4, FIELD_Y1 - FIELD_Y0 - 4, fill)
+        d.rect(x0 + 2, FIELD_Y0 + 2, x1 - x0 - 4, 2, hi)
+        d.rect(x0 + 2, FIELD_Y1 - 4, x1 - x0 - 4, 2, lo)
+    lx0, lx1, ly = DIVIDER
+    d.rect(lx0, ly, lx1 - lx0, 1, (10, 8, 24))
+    d.rect(lx0, ly + 1, lx1 - lx0, 2, (160, 110, 210))
+    d.rect(lx0, ly + 3, lx1 - lx0, 1, (10, 8, 24))
+    for x, t in labels:
+        a.draw_text(d, x + 2, TOOL_LABEL_Y + 1, t, 2, a.CYAN, a.SHADOW)
     # 2.4.1: the box of the bar count in the title bar ("nnn BARS"; the digits are strips)
     bx, bw = BARS_BOX
     d.rect(bx, HEAD_BOX_Y, bw, HEAD_BOX_H, a.LBLUE)
     d.rect(bx + 3, HEAD_BOX_Y + 3, bw - 6, HEAD_BOX_H - 6, SCREEN)
     a.draw_text(d, BARS_DIGIT_X[-1] + BARS_DIGIT_W + 8, HEAD_BOX_Y + (HEAD_BOX_H - 14) // 2, "BARS", 2, BEAT_COL)
     for slot, name, kind in a.page_controls()["TRACKER"]:
-        if slot % 4 != 3:
+        if slot % 4 != 0:                   # 2.9: the editing knobs are Q-Link column 1
             continue
+        if mixer:
+            name = HEADS[slot // 4][0]
         bx, by, bw, bh = a.CAPTION_BOX[kind]
         cap = None
         for cx, cy in ((3, 3), (2, 3), (2, 2), (1, 2)):
@@ -514,7 +714,7 @@ def entries(index):
     out.append(_strip("Row Numbers", "trk_rownums.png", PAGES * len(ROWS_PER_BEAT), index["Trk Rows"],
                       ROWNUM_X, ROW_Y0, ROWNUM_W, ROW_H * VIEW_ROWS))
     for i in range(VIEW_ROWS):                    # 2.4.7: bar and cursor, behind the cells
-        out.append(_strip("Row Look %d" % (i + 1), "trk_rowlook.png", 8, index["Row Look %d" % (i + 1)],
+        out.append(_strip("Row Look %d" % (i + 1), "trk_rowlook.png", 10, index["Row Look %d" % (i + 1)],
                           PLAY_BAR[0], ROW_Y0 + i * ROW_H, PLAY_BAR[1], ROW_H))
     parts = [("note", "Trk N", "trk_note.png", NUM_NOTES), ("wfx", "Trk W", "trk_wfx.png", NUM_WAVES * NUM_FX),
              ("hi", "Trk H", "trk_hi.png", NUM_DIGITS), ("lo", "Trk L", "trk_lo.png", NUM_DIGITS),
@@ -526,15 +726,37 @@ def entries(index):
                 x0, w = SEGS[part]
                 out.append(_strip("%s%d" % (pname, k + 1), image, n * VARIANTS, index["%s%d" % (pname, k + 1)],
                                   VOICE_X[v] + x0, ROW_Y0 + r * ROW_H, w, ROW_H))
+    dparts = [("note", "Digi N", "trk_note.png", NUM_NOTES), ("num", "Digi I", "trk_dnum.png", NUM_INS),       # 2.8
+              ("fx", "Digi F", "trk_dfx.png", NUM_FX), ("hi", "Digi H", "trk_dval.png", NUM_DIGITS),
+              ("lo", "Digi L", "trk_dval.png", NUM_DIGITS)]
+    for r in range(VIEW_ROWS):
+        for part, pname, image, n in dparts:
+            x0, w = DIGI_SEGS[part]
+            out.append(_strip("%s%d" % (pname, r + 1), image, n, index["%s%d" % (pname, r + 1)],
+                              DIGI_X + x0, ROW_Y0 + r * ROW_H, w, ROW_H))
+    for k, (_t, x, w, p) in enumerate(HEADS):    # 2.8: volume in the column head
+        out.append(_strip(p + " Head", "trk_mix_vol.png", 101, index[p], x + w - VOL_W - 12, HEAD_Y - 1, VOL_W, VOL_H))
+        bar = ["trk_headbar.png", "trk_headbar2.png", "trk_headbar3.png", "trk_headbard.png"][k]   # 2.9
+        out.append(_strip(p + " Bar", bar, 101, index[p], x + 12, HEAD_BAR_Y, w - 24, HEAD_BAR_H))
+        out.append(_strip(p + " Lit", "trk_headlitd.png" if k == 3 else "trk_headlit.png", 2, index["Mixer"],
+                          x + 2, HEAD_BTN_Y, w - 4, HEAD_BTN_H))
     # tap areas on top of the pictures: since 2.2.1 FOCUS_TAPS (added by patch_tui.py)
     for p, x in TOGGLES.items():
         slug = p.lower().replace(" ", "")
+        if p == "Track Rec":                      # 2.9: one button; "Tap Rec" (TOGGLE_BUTTONS) switches it
+            out.append(_strip(p + " Strip", "trk_tog_%s.png" % slug, 16, index[p], x, TOOL_Y, SEG_W, TOOL_H))
+            continue
         out.append(_strip(p + " Strip", "trk_tog_%s.png" % slug, 16, index[p], x, TOOL_Y, 2 * SEG_W + 4, TOOL_H))
         for i, step in enumerate((0, 15)):        # 2.5.2: steps 0 = Off, 15 = On
             out.append(_button("%s %d" % (p, i), "trk_tapseg.png", "trk_tapseg.png", step, 16, index[p],
                                x + i * (SEG_W + 4), TOOL_Y, SEG_W, TOOL_H))
     # 2.2.1: the current instrument replaces the page buttons (the page stays on its Q-Link)
     out.append(_strip("Cur Instr", "trk_curins.png", NUM_INS, index["Cur Instr"], CUR_BOX[0], TOOL_Y, CUR_BOX[1], TOOL_H))
+    out.append(_strip("Digi Box", "trk_digibox.png", 2, index["Digi Box"], CUR_BOX[0], TOOL_Y, CUR_BOX[1], TOOL_H))   # 2.8
+    for k in range(DIGI_CHARS + 1):
+        x, y = DIGI_NUM_AT if k == 0 else (DIGI_NAME_AT[0] + (k - 1) * DIGI_GLYPH_W, DIGI_NAME_AT[1])
+        out.append(_strip("Digi Char %d" % k, "trk_digiglyph.png", len(FILE_GLYPHS), index["Digi Char %d" % k],
+                          x, y, DIGI_GLYPH_W, DIGI_GLYPH_H))
     for k, y in enumerate(VPAGE_Y):                # ... and stand in a column right of the table
         out.append(_button("Page %d" % k, "trk_vpage%d_on.png" % k, "trk_vpage%d_off.png" % k, k, PAGES,
                            index["Trk Page"], VPAGE_X, y, VPAGE_W, VPAGE_H))
@@ -551,9 +773,16 @@ def entries(index):
     for p, (x, w) in HEAD_BOXES.items():
         out.append(_strip("Head " + p, "trk_head_%s.png" % p.lower().replace(" ", ""), counts[p], index[p],
                           x, HEAD_BOX_Y, w, HEAD_BOX_H))
+    out.append(_strip("Bars Box", "trk_bars_box.png", len(BPM_COLS), index["Bars Look"], BARS_BOX[0], HEAD_BOX_Y,
+                      BARS_BOX[1], HEAD_BOX_H))                       # 2.7.1, behind the digits
     for k, (dx, pname) in enumerate(zip(BARS_DIGIT_X, ("Bars H", "Bars T", "Bars O"))):   # 2.4.1
         out.append(_strip(pname, "trk_bars_digit.png", 11, index[pname], dx, HEAD_BOX_Y + 3, BARS_DIGIT_W,
                           HEAD_BOX_H - 6))
+    out.append(_strip("Bpm Box", "trk_bpm_box.png", len(BPM_COLS), index["Bpm Look"], BPM_BOX[0], HEAD_BOX_Y,
+                      BPM_BOX[1], HEAD_BOX_H))                        # 2.7
+    for k in range(6):
+        out.append(_strip("Bpm Char %d" % (k + 1), "trk_bpm_char.png", len(BPM_GLYPHS), index["Bpm Char %d" % (k + 1)],
+                          BPM_CHAR_X + k * BPM_CHAR_W, HEAD_BOX_Y + 9, BPM_CHAR_W, 20))
     return out
 
 
@@ -562,8 +791,9 @@ def entries(index):
 TOGGLE_BUTTONS = [
     ("Note Off", "trk_act1_off.png", "Tap NoteOff", ACT_X[1], TOOL_Y, SEG_W, TOOL_H),
     ("Clear", "trk_act2_off.png", "Tap Clear", ACT_X[2], TOOL_Y, SEG_W, TOOL_H),
-    ("Prev File", "trk_arrow1_off.png", "Tap Prev", FILE_ARROW_X[1], TOOL_Y, FILE_ARROW_W, TOOL_H),
-    ("Next File", "trk_arrow2_off.png", "Tap Next", FILE_ARROW_X[2], TOOL_Y, FILE_ARROW_W, TOOL_H),
+    ("Rec", "trk_tapseg.png", "Tap Rec", TOGGLES["Track Rec"], TOOL_Y, SEG_W, TOOL_H),          # 2.9
+    ("Prev File", "trk_farrow1_off.png", "Tap Prev", FILE_ARROW_X[1], TOOL_Y, FILE_ARROW2_W, TOOL_H),
+    ("Next File", "trk_farrow2_off.png", "Tap Next", FILE_ARROW_X[2], TOOL_Y, FILE_ARROW2_W, TOOL_H),
     ("Load", "trk_file1_off.png", "Tap Load", FILE_ACT_X[1], TOOL_Y, FILE_ACT_W, TOOL_H),
     ("Save", "trk_file2_off.png", "Tap Save", FILE_ACT_X[2], TOOL_Y, FILE_ACT_W, TOOL_H),
     # 2.2.1: current instrument back / forward, and the pink digits of the 48 cells (on top of the
@@ -584,5 +814,20 @@ FOCUS_TAPS = [("Cell %d" % (r * VOICES + v + 1), "trk_tapcell.png", "Tap C%d" % 
               for r in range(VIEW_ROWS) for v in range(VOICES)] + \
              [("Ins Tap %d" % (r * VOICES + v + 1), "trk_tapins.png", "Tap I%d" % (r * VOICES + v + 1),
                VOICE_X[v] + INS_TAP[0], ROW_Y0 + r * ROW_H, INS_TAP[1], ROW_H)
-              for r in range(VIEW_ROWS) for v in range(VOICES)]
+              for r in range(VIEW_ROWS) for v in range(VOICES)] + \
+             [("Digi Cell %d" % (r + 1), "trk_tapdigi.png", "Tap D%d" % (r + 1),
+               DIGI_X, ROW_Y0 + r * ROW_H, DIGI_W, ROW_H) for r in range(VIEW_ROWS)] + \
+             [("Digi Num %d" % (r + 1), "trk_tapdnum.png", "Tap DI%d" % (r + 1),
+               DIGI_X + DIGI_NUM_TAP[0], ROW_Y0 + r * ROW_H, DIGI_NUM_TAP[1], ROW_H) for r in range(VIEW_ROWS)]
 FOCUS_PARAM = "Cell Instr"
+# 2.8: the column heads flip "Mixer", bank the Q-Links to the volumes and give the data wheel the volume
+# of the tapped column: FOCUS_TAPS fields, then the wheel's parameter and the Q-Link column's
+HEAD_TAPS = [("Head " + text, "trk_tapheadd.png" if text == "DIGI" else "trk_taphead.png", "Mixer", x, HEAD_TAP_Y, w, HEAD_TAP_H,
+              p, "Vol Voice 1") for text, x, w, p in HEADS]
+
+
+def mixer_pictures(index):
+    """Tray and title over the editing knobs, shown while "Mixer" is On (patch_tui.py puts the knobs on top)."""
+    tx, ty, tw, th = (int(v) for v in COL4_RECT.split())
+    return [_strip("Mixer Tray", "trk_mix_tray.png", 1, index["Mixer"], tx, ty, tw, th),
+            _strip("Mixer Title", "trk_mix_title.png", 1, index["Mixer"], *MIX_TITLE)]

@@ -32,8 +32,17 @@
 //
 //   order 01 01 02 03 02 03     (patterns in playing order, hex 01..40, up to 64)
 //   loop 01                     (position the song goes on at after the last one)
+//   bpm 93.75                   (2.7, also in pattern files: the tempo the MPC should be set to; only
+//                               shown. Without it the converter's comment "# MPC: 93.75 BPM" is read)
+//   mix 100 80 100 60           (2.8, also in pattern files: volumes of the voices 1-3 and DIGI in %; only
+//                               written when one is not 100; older versions skip it)
 //   pattern 01                  (the rows below belong to pattern 1, up to the next "pattern" line)
 //   00 | C-3 1 PUL . .. | ...
+//
+// 2.8: a fourth field is the DIGI column: note, number of the sound (1-9, A-Z), effect (1 Slide Up,
+// 2 Slide Down, 5 Volume), value. Older versions skip it. Its sounds 9, A-Z: see digi.h ("digi", "data").
+//
+//   00 | C-3 1 PUL . .. | ... | ... | A-2 1 . ..
 //
 // LOAD of a song file replaces all patterns and the order; a plain pattern file goes into the
 // pattern being edited and leaves the rest of the song alone.
@@ -46,6 +55,9 @@
 //     (2.4.7; capitals, spaces, '-' and '_' in the folder name do not matter);
 //   * the examples that come with the plugin (Content/Patterns, read only: an update replaces them).
 //
+// 2.8: WAV files in "WaveChip64 Digis" at the top of a drive become the sounds 9, A, B ... of the DIGI
+// column, in the order of their names; a sound keeps its number while the project is open.
+//
 // Threads: all file work runs on a worker thread the plugin owns (never on the audio thread).
 // The audio thread posts a request (load file n / save) and later picks up the result from
 // atomics; the screen thread reads the list of names for the value text of "Pat File".
@@ -55,7 +67,9 @@
 
 #include "tracker.h"
 #include "instrument.h"
+#include "digi.h"
 #include "mpc_resources.h"
+#include "dsp/wav.h"
 
 #include <algorithm>
 #include <atomic>
@@ -64,6 +78,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -136,10 +151,49 @@ inline std::string bankToText(const InsBank& bank)
 }
 
 // rowsPerBeat: 2..8 or 0 (not written); bank: the instruments to write (2.2, may be null);
-// chip: 0 = 6581, 1 = 8580, -1 = not written
-inline std::string patternToText(const uint32_t* cells, int rowsPerBeat, const InsBank* bank = nullptr, int chip = -1)
+// chip: 0 = 6581, 1 = 8580, -1 = not written; tempo: 1/100 BPM, 0 = not written (2.7)
+inline std::string tempoLine(int tempo)
 {
+    if (tempo <= 0) return std::string();
+    char b[32];
+    if (tempo % 100 == 0)     std::snprintf(b, sizeof(b), "bpm %d\n", tempo / 100);
+    else if (tempo % 10 == 0) std::snprintf(b, sizeof(b), "bpm %d.%d\n", tempo / 100, tempo / 10 % 10);
+    else                      std::snprintf(b, sizeof(b), "bpm %d.%02d\n", tempo / 100, tempo % 100);
+    return b;
+}
+// 2.8: the mixer, nothing if every column is at 100 %
+inline std::string mixLine(const int* mix)
+{
+    if (mix == nullptr || (mix[0] == 100 && mix[1] == 100 && mix[2] == 100 && mix[3] == 100)) return std::string();
+    char b[48];
+    std::snprintf(b, sizeof(b), "mix %d %d %d %d\n", mix[0], mix[1], mix[2], mix[3]);
+    return b;
+}
+// "93.75 ..." from position i -> 9375 (rounded to 1/100 BPM), 0 if there is no sensible tempo.
+// Own reading of the digits: std::atof follows the host's language settings.
+inline int parseTempo(const std::string& t, size_t i)
+{
+    while (i < t.size() && std::isspace((unsigned char)t[i])) ++i;
+    long v = 0;
+    int digits = 0, frac = 0;
+    for (; i < t.size() && t[i] >= '0' && t[i] <= '9'; ++i) if (++digits <= 4) v = v * 10 + (t[i] - '0');
+    if (digits < 1 || digits > 3) return 0;
+    if (i < t.size() && (t[i] == '.' || t[i] == ','))
+        for (++i; i < t.size() && t[i] >= '0' && t[i] <= '9'; ++i) if (frac < 3) { v = v * 10 + (t[i] - '0'); ++frac; }
+    for (; frac < 3; ++frac) v *= 10;
+    v = (v + 5) / 10;
+    return v >= 2000 && v <= 40000 ? (int)v : 0;
+}
+
+inline std::string patternToText(const uint32_t* cells, int rowsPerBeat, const InsBank* bank = nullptr, int chip = -1, int tempo = 0,
+                                 const uint32_t* digi = nullptr, const DigiBank* digis = nullptr, const int* mix = nullptr)
+{
+    bool withDigi = false;
+    uint64_t used = 0;
+    if (digi != nullptr) for (int r = 0; r < kRows; ++r) if (digi[r] != 0u) { withDigi = true; used |= (uint64_t)1 << unpack(digi[r]).ins; }
     std::string s = "WaveChip64 pattern\n";
+    s += tempoLine(tempo);
+    s += mixLine(mix);
     if (rowsPerBeat > 0) s += "rows/beat " + std::to_string(rowsPerBeat) + "\n";
     if (chip >= 0) s += chip ? "chip 8580\n" : "chip 6581\n";
     s += "# row | voice 1        | voice 2        | voice 3\n";
@@ -160,8 +214,17 @@ inline std::string patternToText(const uint32_t* cells, int rowsPerBeat, const I
             if (c.fx == kFxNone) s += ". ..";
             else { std::snprintf(buf, sizeof(buf), "%d %02X", c.fx, c.val); s += buf; }
         }
+        if (withDigi)   // 2.8
+        {
+            const Cell c = sanitise(unpack(digi[r]));
+            s += " | " + noteTag(c.note) + " ";
+            s += insChar(c.ins);
+            if (c.fx == kFxNone) s += " . ..";
+            else { std::snprintf(buf, sizeof(buf), " %d %02X", c.fx, c.val); s += buf; }
+        }
         s += "\n";
     }
+    if (digis != nullptr) s += digis->toText(used);
     if (bank != nullptr)
     {
         s += "# instruments: adsr, filter type cutoff resonance sweep, pulse width sweep, table WAVE+pitch\n";
@@ -172,9 +235,12 @@ inline std::string patternToText(const uint32_t* cells, int rowsPerBeat, const I
 
 // 2.4: a whole song: the order list, the loop and every pattern in use, each after a "pattern NN"
 // line (rows as in a single pattern file)
-inline std::string songToText(const Pattern& song, int rowsPerBeat, const InsBank* bank = nullptr, int chip = -1)
+inline std::string songToText(const Pattern& song, int rowsPerBeat, const InsBank* bank = nullptr, int chip = -1, int tempo = 0,
+                              const DigiBank* digis = nullptr, const int* mix = nullptr)
 {
     std::string s = "WaveChip64 song\n";
+    s += tempoLine(tempo);
+    s += mixLine(mix);
     if (rowsPerBeat > 0) s += "rows/beat " + std::to_string(rowsPerBeat) + "\n";
     if (chip >= 0) s += chip ? "chip 8580\n" : "chip 6581\n";
     s += "# order: the patterns in playing order (hex 01-40); after the last one the song goes on at loop\n";
@@ -189,14 +255,15 @@ inline std::string songToText(const Pattern& song, int rowsPerBeat, const InsBan
     s += "# note: C-4, C#4 ... (=== note off, --- empty)  instrument: 1-9, A-Z (. none = preset sound)\n";
     s += "# wave: TRI SAW PUL NOI T+S T+P S+P TSP (... keep)\n";
     s += "# effect: 1 Slide Up, 2 Slide Down, 3 Arpeggio, 4 Pulse W, 5 Volume (. none)  value: hex 00-FF\n";
-    uint32_t cells[kSlotCells];
+    if (song.hasDigi()) s += "# fourth field: DIGI column, note and number of the sound (1-8 built in, others: 'digi' lines)\n";
+    uint32_t cells[kSlotCells], digi[kRows];
     for (int k = 0; k < kSlots; ++k)
     {
         if (song.slotBlank(k)) continue;
         std::snprintf(buf, sizeof(buf), "pattern %02X\n", k + 1);
         s += buf;
-        song.copySlot(k, cells);
-        const std::string one = patternToText(cells, 0);
+        song.copySlot(k, cells, digi);
+        const std::string one = patternToText(cells, 0, nullptr, -1, 0, digi);
         size_t at = 0;                                // only the row lines of it
         while (at < one.size())
         {
@@ -207,6 +274,7 @@ inline std::string songToText(const Pattern& song, int rowsPerBeat, const InsBan
             if (line.size() > 3 && line[2] == ' ' && line[3] == '|') s += line + "\n";
         }
     }
+    if (digis != nullptr) s += digis->toText(song.digisUsed());   // 2.8
     if (bank != nullptr)
     {
         s += "# instruments: adsr, filter type cutoff resonance sweep, pulse width sweep, table WAVE+pitch\n";
@@ -379,8 +447,14 @@ inline int parseInstrument(const std::vector<std::string>& w, InsData& d)
 // isSong is set when the text has "pattern" or "order" lines (a song file replaces the whole
 // song, a plain pattern file only the pattern being edited).
 inline bool textToSong(const std::string& text, SongData& song, int& rowsPerBeat, bool& isSong,
-                       InsData* ins = nullptr, uint64_t* insMask = nullptr, int* chip = nullptr)
+                       InsData* ins = nullptr, uint64_t* insMask = nullptr, int* chip = nullptr, int* tempo = nullptr,
+                       std::vector<DigiDef>* digis = nullptr, int* mix = nullptr, bool* hasMix = nullptr)
 {
+    if (mix) for (int k = 0; k < 4; ++k) mix[k] = 100;   // 2.8
+    if (hasMix) *hasMix = false;
+    if (digis) digis->clear();   // 2.8
+    int bpmLine = 0, bpmNote = 0;   // 2.7: the "bpm" line wins over the converter's comment
+    if (tempo) *tempo = 0;
     song.clear();
     isSong = false;
     int slot = 0;
@@ -399,8 +473,27 @@ inline bool textToSong(const std::string& text, SongData& song, int& rowsPerBeat
         if (!line.empty() && line.back() == '\r') line.pop_back();
         size_t a = 0;
         while (a < line.size() && std::isspace((unsigned char)line[a])) ++a;
-        if (a >= line.size() || line[a] == '#') continue;
+        if (a >= line.size()) continue;
+        if (line[a] == '#')
+        {   // 2.7: "# MPC: 93.75 BPM, ..." (files converted before 2.7)
+            if (bpmNote == 0 && line.size() < 400)
+            {
+                const std::string c = detail::upper(line.substr(a));
+                const size_t m = c.find("MPC:");
+                if (m != std::string::npos && c.find("BPM", m) != std::string::npos) bpmNote = parseTempo(c, m + 4);
+            }
+            continue;
+        }
         const std::string up = detail::upper(line.substr(a));
+        if (up.compare(0, 3, "BPM") == 0 && up.find('|') == std::string::npos) { bpmLine = parseTempo(up, 3); continue; }   // 2.7
+        if (up.compare(0, 4, "MIX ") == 0 && up.find('|') == std::string::npos)   // 2.8
+        {
+            const std::vector<std::string> w = detail::words(up);
+            int v = 0;
+            for (size_t k = 1; mix && k < w.size() && k <= 4; ++k)
+                if (detail::parseSigned(w[k], 0, 100, v)) { mix[k - 1] = v; if (hasMix) *hasMix = true; }
+            continue;
+        }
         if (up.compare(0, 10, "WAVECHIP64") == 0) { found = true; continue; }
         if (up.compare(0, 9, "ROWS/BEAT") == 0)
         {
@@ -413,6 +506,31 @@ inline bool textToSong(const std::string& text, SongData& song, int& rowsPerBeat
         {
             if (chip && up.find("8580") != std::string::npos) *chip = 1;
             else if (chip && up.find("6581") != std::string::npos) *chip = 0;
+            continue;
+        }
+        if (up.compare(0, 5, "DIGI ") == 0 && up.find('|') == std::string::npos)   // 2.8
+        {
+            const std::vector<std::string> w = detail::words(up);
+            DigiDef x;
+            if (w.size() >= 2 && w[1].size() == 1) x.slot = insFromChar(w[1][0]);
+            for (size_t k = 2; k + 1 < w.size() && w[k] != "NAME"; ++k)
+            {
+                if (w[k] == "RATE") { const int v = std::atoi(w[k + 1].c_str()); if (v >= 500 && v <= 48000) x.d.rate = v; }
+                if (w[k] == "NOTE") { const int v = detail::parseNote(w[k + 1]); if (v >= kNoteFirst) x.d.root = midiForNote(v); }
+            }
+            const size_t nm = up.find(" NAME ");
+            x.d.name = digiName(nm == std::string::npos ? std::string("DIGI") + (w.size() >= 2 ? " " + w[1] : std::string()) : up.substr(nm + 6));
+            if (digis && digis->size() < 64) digis->push_back(std::move(x));
+            continue;
+        }
+        if (up.compare(0, 5, "DATA ") == 0 && up.find('|') == std::string::npos)
+        {
+            if (digis && !digis->empty())
+                for (size_t k = 5; k < up.size() && (int)digis->back().d.s.size() < kDigiMaxLen; ++k)
+                {
+                    const int h = detail::hexDigit(up[k]);
+                    if (h >= 0) digis->back().d.s.push_back((uint8_t)h);
+                }
             continue;
         }
         if (up.compare(0, 10, "INSTRUMENT") == 0)   // 2.2
@@ -465,13 +583,19 @@ inline bool textToSong(const std::string& text, SongData& song, int& rowsPerBeat
         if (row >= kRows) continue;
         found = true;
         size_t p = bar + 1;
-        for (int v = 0; v < kVoices && p <= line.size(); ++v)
+        for (int v = 0; v < kCols && p <= line.size(); ++v)
         {
             size_t q = line.find('|', p);
             if (q == std::string::npos) q = line.size();
             std::vector<std::string> w = detail::words(line.substr(p, q - p));
             p = q + 1;
             Cell c;
+            if (v == kDigi)   // 2.8: note, number, effect, value: the same order without a waveform
+            {
+                if (w.size() > 1 && w[1].size() == 1 && insFromChar(w[1][0]) >= 1) c.ins = (uint8_t)insFromChar(w[1][0]);
+                if (w.size() > 1) w[1] = "...";
+            }
+            else
             // 2.2: "C-3 1 PUL 4 30" (5 words) or one character 1-9, A-Z after the note: the instrument
             if (w.size() >= 5 || (w.size() >= 2 && w[1].size() == 1 && insFromChar(w[1][0]) >= 1))
             {
@@ -493,9 +617,11 @@ inline bool textToSong(const std::string& text, SongData& song, int& rowsPerBeat
                 c.fx = (uint8_t)(w[2][0] - '0');
                 c.val = (uint8_t)val;
             }
-            cells[row * kVoices + v] = pack(sanitise(c));
+            if (v == kDigi) { c.wave = 0; song.digi[slot * kRows + row] = pack(sanitise(c)); }
+            else cells[row * kVoices + v] = pack(sanitise(c));
         }
     }
+    if (tempo) *tempo = bpmLine > 0 ? bpmLine : bpmNote;
     return found;
 }
 
@@ -526,7 +652,8 @@ class FileWorker
 public:
     static constexpr int kMaxFiles = 64, kNameLen = 32;
     static constexpr int kMaxIns = 128;   // 2.6: files of the USER bank
-    enum Result { kNone, kLoaded, kLoadFailed, kSaved, kSaveFailed, kInsLoaded, kInsLoadFailed, kInsSaved, kInsSaveFailed, kInsDeleted, kInsDeleteFailed };
+    enum Result { kNone, kLoaded, kLoadFailed, kSaved, kSaveFailed, kInsLoaded, kInsLoadFailed, kInsSaved, kInsSaveFailed, kInsDeleted, kInsDeleteFailed,
+                  kFoundSong, kFoundPattern, kDeleted, kDeleteFailed };   // 2.8.2, 2.9
 
     FileWorker() = default;
     FileWorker(const FileWorker&) = delete;
@@ -534,14 +661,16 @@ public:
     ~FileWorker() { stop(); }
 
     // pattern: read by SAVE (its cells are atomics). Scans the folders once, then starts the thread.
-    void start(const Pattern* pattern, const InsBank* bank = nullptr)
+    void start(const Pattern* pattern, const InsBank* bank = nullptr, DigiBank* digis = nullptr)
     {
         pattern_ = pattern;
+        digis_ = digis;
         bank_ = bank;
         rescan(0);
         seenGen_ = gen_.load();   // the first list does not move the saved selection
         rescanIns(0);
         seenInsGen_ = insGen_.load();
+        digiSaveFolder();
         quit_.store(false);
         try { thread_ = std::thread([this] { run(); }); }
         catch (...) { }   // no thread: the list stays, LOAD and SAVE answer "failed"
@@ -562,6 +691,35 @@ public:
     }
 
     // ---- audio thread (no allocation, no waiting)
+    // 2.8.3: where the file `name` is in the list now (-1: not there, or only a drive's info line)
+    int indexOf(const char* name) const
+    {
+        const List& l = lists_[active_.load(std::memory_order_acquire)];
+        if (name == nullptr || name[0] == 0 || name[0] == '(') return -1;
+        for (int i = 0; i < l.count; ++i)
+            if (std::strncmp(l.names[i], name, kNameLen) == 0) return i;
+        return -1;
+    }
+    // 2.9: entry `value` is a file of the player's own (in a "WaveChip64 Patterns" folder): DEL may delete it
+    bool ownFile(int value) const
+    {
+        const List& l = lists_[active_.load(std::memory_order_acquire)];
+        if (l.count <= 0) return false;
+        return l.own[((value % l.count) + l.count) % l.count];
+    }
+    // 2.9: as requestInsDelete: the name and the list's number go along, so a list that changed meanwhile
+    // deletes nothing. After kDeleted, index() is the entry selected now (the next file).
+    bool requestDelete(int value)
+    {
+        const int n = count();
+        if (busy_ || n <= 0 || !thread_.joinable() || !ownFile(value)) return false;
+        reqIndex_ = ((value % n) + n) % n;
+        nameInto(reqIndex_, reqName_);
+        reqGen_ = seenGen_;
+        busy_ = true;
+        req_.store(7, std::memory_order_release);
+        return true;
+    }
     // 2.4.9: the same name as plain characters (at most kNameLen - 1 and a 0)
     void nameInto(int value, char* out) const
     {
@@ -621,22 +779,36 @@ public:
     int count() const { return lists_[active_.load(std::memory_order_acquire)].count; }
     bool busy() const { return busy_; }
     // value: "Pat File" (wraps around); returns false if a request is still running or there is nothing to load
-    bool requestLoad(int value)
+    // 2.8.2: fresh: whatever the file holds becomes the only thing in the tracker (its digis too)
+    bool requestLoad(int value, bool fresh = false)
+    {
+        const int n = count();
+        if (busy_ || n <= 0 || !thread_.joinable()) return false;
+        reqIndex_ = ((value % n) + n) % n;
+        reqFresh_ = fresh;
+        busy_ = true;
+        req_.store(1, std::memory_order_release);
+        return true;
+    }
+    // 2.8.2: only looks whether the file is a song or one pattern: kFoundSong, kFoundPattern or kLoadFailed
+    bool requestPeek(int value)
     {
         const int n = count();
         if (busy_ || n <= 0 || !thread_.joinable()) return false;
         reqIndex_ = ((value % n) + n) % n;
         busy_ = true;
-        req_.store(1, std::memory_order_release);
+        req_.store(6, std::memory_order_release);
         return true;
     }
-    bool requestSave(int value, int rowsPerBeat, int chip = -1)
+    bool requestSave(int value, int rowsPerBeat, int chip = -1, int tempo = 0, const int* mix = nullptr)
     {
         if (busy_ || !thread_.joinable()) return false;
         const int n = count();
         reqIndex_ = n > 0 ? ((value % n) + n) % n : -1;
         reqSpeed_ = rowsPerBeat;
         reqChip_ = chip;
+        reqTempo_ = tempo;
+        for (int k = 0; k < 4; ++k) reqMix_[k] = mix ? mix[k] : 100;   // 2.8
         busy_ = true;
         req_.store(2, std::memory_order_release);
         return true;
@@ -648,8 +820,10 @@ public:
     {
         const int r = result_.exchange(kNone, std::memory_order_acq_rel);
         if (r != kNone) busy_ = false;
+        if (r == kFoundSong || r == kFoundPattern) foundPattern_ = r == kFoundPattern;
         return (Result)r;
     }
+    bool foundPattern() const { return foundPattern_; }   // 2.8.2: after requestPeek: one pattern, not a song
     const SongData& song() const { return song_; }
     bool isSong() const { return resIsSong_; }
     int rowsPerBeat() const { return resSpeed_; }
@@ -657,6 +831,9 @@ public:
     uint64_t insMask() const { return resInsMask_; }
     const InsData& ins(int i) const { return resIns_[i >= 0 && i < kNumIns ? i : 0]; }
     int chip() const { return resChip_; }
+    int tempo() const { return resTempo_; }   // 2.7: 1/100 BPM, 0 = the file names none
+    bool hasMix() const { return resHasMix_; }        // 2.8: the file names the mixer
+    int mix(int k) const { return resMix_[k & 3]; }   // 100 where it does not
     int index() const { return resIndex_; }
     // The list changed (a drive came or went, a file was added): where the selected file is now.
     // Returns -1 if nothing changed since the last call.
@@ -673,6 +850,9 @@ public:
     // ---- folders (public for the test)
     static std::string userFolderName() { return "WaveChip64 Patterns"; }
     static std::string insFolderName() { return "WaveChip64 Instruments"; }   // 2.6
+    static std::string digiFolderName() { return "WaveChip64 Digis"; }        // 2.8
+    // 2.8, any thread: the bank got the sounds of a project; the WAV files fill the free numbers again
+    void digisReplaced() { refill_.store(true); }
     // the top of the drive the plugin is on ("" if the plugin is not in a "VST2 Plugins" folder)
     static std::string driveRoot()
     {
@@ -689,7 +869,7 @@ public:
     }
 
 private:
-    struct List { int count = 0; char names[kMaxFiles][kNameLen] = {}; };
+    struct List { int count = 0; char names[kMaxFiles][kNameLen] = {}; bool own[kMaxFiles] = {}; };
     struct InsList { int count = 0; char names[kMaxIns][kNameLen] = {}; };
     struct Entry { std::string name, path, folder; };
 
@@ -905,6 +1085,34 @@ private:
         publish(found, keep);
     }
 
+    // 2.9: only files in a "WaveChip64 Patterns" folder can be deleted (never the shipped ones, never info lines)
+    static bool isOwn(const Entry& e)
+    {
+        return !e.folder.empty() && e.folder != mpc::contentPath("Patterns")
+            && plainName(mpc::detail::baseNameOf(e.folder)) == plainName(userFolderName());
+    }
+    void doDelete()
+    {
+        const int i = reqIndex_, n = (int)entries_.size();
+        bool ok = false;
+        if (reqGen_ == gen_.load(std::memory_order_relaxed) && i >= 0 && i < n && isOwn(entries_[(size_t)i])
+            && entries_[(size_t)i].name.substr(0, kNameLen - 1) == reqName_)
+        {
+            const std::string path = entries_[(size_t)i].path;
+            std::string next = i + 1 < n ? entries_[(size_t)i + 1].path : i > 0 ? entries_[(size_t)i - 1].path : std::string();
+            if (next.compare(0, 5, "info:") == 0 && i > 0) next = entries_[(size_t)i - 1].path;   // not a drive's line
+            ok = std::remove(path.c_str()) == 0;
+            if (ok)
+            {
+                rescan(0, next);   // its neighbour becomes the selected one
+                resIndex_ = 0;
+                for (size_t k = 0; k < entries_.size(); ++k)
+                    if (entries_[k].path == next) resIndex_ = (int)k;
+            }
+        }
+        result_.store(ok ? kDeleted : kDeleteFailed, std::memory_order_release);
+    }
+
     void publish(const std::vector<Entry>& found, int selectIndex)
     {
         entries_ = found;
@@ -914,6 +1122,7 @@ private:
         for (int i = 0; i < l.count; ++i)
         {
             std::snprintf(l.names[i], kNameLen, "%s", found[(size_t)i].name.c_str());
+            l.own[i] = isOwn(found[(size_t)i]);   // 2.9
         }
         active_.store(next, std::memory_order_release);
         movedIndex_.store(selectIndex, std::memory_order_relaxed);
@@ -1017,15 +1226,42 @@ private:
         result_.store(ok ? kInsSaved : kInsSaveFailed, std::memory_order_release);
     }
 
+    void doPeek()   // 2.8.2
+    {
+        const int i = reqIndex_;
+        std::string text;
+        std::unique_ptr<SongData> tmp(new SongData());
+        int rpb = 0;
+        bool song = false;
+        const bool ok = i >= 0 && i < (int)entries_.size() && readSmallFile(entries_[(size_t)i].path, text) && textToSong(text, *tmp, rpb, song);
+        result_.store(!ok ? kLoadFailed : song ? kFoundSong : kFoundPattern, std::memory_order_release);
+    }
+
     void doLoad()
     {
         const int i = reqIndex_;
         std::string text;
+        std::vector<DigiDef> digis;
         if (i < 0 || i >= (int)entries_.size() || !readSmallFile(entries_[(size_t)i].path, text)
-            || !textToSong(text, song_, resSpeed_, resIsSong_, resIns_, &resInsMask_, &resChip_))
+            || !textToSong(text, song_, resSpeed_, resIsSong_, resIns_, &resInsMask_, &resChip_, &resTempo_, &digis, resMix_, &resHasMix_))
         {
             result_.store(kLoadFailed, std::memory_order_release);
             return;
+        }
+        if (digis_ != nullptr)   // 2.8: a song brings its own sounds; a pattern's sounds are added
+        {
+            if (resIsSong_ || reqFresh_) { digis_->setAll(digis); refill_.store(true); }
+            else
+            {
+                uint8_t map[kNumDigis];
+                digis_->merge(digis, map);
+                for (int r = 0; r < kRows; ++r)
+                {
+                    Cell c = unpack(song_.digi[r]);
+                    if (c.ins < kNumDigis) c.ins = map[c.ins];
+                    song_.digi[r] = pack(c);
+                }
+            }
         }
         result_.store(kLoaded, std::memory_order_release);
     }
@@ -1040,7 +1276,7 @@ private:
         while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
         {
             out.append(buf, n);
-            if (out.size() > 512 * 1024) { ok = false; break; }   // not a pattern
+            if (out.size() > 2048 * 1024) { ok = false; break; }   // not a pattern
         }
         if (std::ferror(f)) ok = false;
         std::fclose(f);
@@ -1068,12 +1304,12 @@ private:
         // 2.4: a song (more than pattern 1 in use, or an order list) is written as a song file
         const bool song = pattern_->isSong();
         std::string text;
-        if (song) text = songToText(*pattern_, reqSpeed_, bank_, reqChip_);
+        if (song) text = songToText(*pattern_, reqSpeed_, bank_, reqChip_, reqTempo_, digis_, reqMix_);
         else
         {
-            uint32_t cells[kSlotCells];
-            pattern_->copySlot(pattern_->edit(), cells);
-            text = patternToText(cells, reqSpeed_, bank_, reqChip_);
+            uint32_t cells[kSlotCells], digi[kRows];
+            pattern_->copySlot(pattern_->edit(), cells, digi);
+            text = patternToText(cells, reqSpeed_, bank_, reqChip_, reqTempo_, digi, digis_, reqMix_);
         }
         std::string path;
         for (int k = 1; k <= 999 && path.empty(); ++k)   // never overwrites: pattern_001.txt / song_001.txt ...
@@ -1101,9 +1337,65 @@ private:
         result_.store(kSaved, std::memory_order_release);
     }
 
+    // ---- 2.8: WAV files for the DIGI column. A file is read once; a new one is found within 2 seconds.
+    static std::string digiSaveFolder()   // made at the start, so a player sees where the files go
+    {
+        const std::string root = driveRoot();
+        if (root.empty()) return std::string();
+        const std::string d = root + "/" + digiFolderName();
+        makeDir(d);
+        return d;
+    }
+    static bool isWav(const std::string& f) { return f.size() > 4 && f[0] != '.' && sameText(f.substr(f.size() - 4), ".wav"); }
+    void scanDigis()
+    {
+        if (digis_ == nullptr) return;
+        if (refill_.exchange(false)) digiTried_.clear();
+        std::vector<std::string> dirs;
+        auto add = [&dirs](const std::string& d) { if (!d.empty() && std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(d); };
+        const std::string root = driveRoot();
+        if (!root.empty()) add(root + "/" + digiFolderName());
+#if !defined(_WIN32)
+        for (const std::string& d : allDrives())
+        {
+            std::vector<std::string> f;
+            patternDirs(d, f, digiFolderName());
+            for (const std::string& x : f) add(x);
+        }
+#endif
+        std::vector<Entry> found;
+        for (const std::string& dir : dirs)
+        {
+            std::vector<std::string> files;
+            listDir(dir, files, false);
+            for (const std::string& f : files)
+                if (isWav(f) && found.size() < 256) found.push_back(Entry{ digiName(f.substr(0, f.size() - 4)), dir + "/" + f, dir });
+        }
+        std::stable_sort(found.begin(), found.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
+        for (const Entry& e : found)
+        {
+            if (quit_.load() || req_.load() != 0) return;              // LOAD and SAVE come first
+            if (std::find(digiTried_.begin(), digiTried_.end(), e.path) != digiTried_.end()) continue;
+            digiTried_.push_back(e.path);
+            if (digis_->find(e.name) != 0) continue;                   // the project has it already
+            std::FILE* f = std::fopen(e.path.c_str(), "rb");
+            if (f == nullptr) continue;
+            std::fseek(f, 0, SEEK_END);
+            const long size = std::ftell(f);
+            std::fclose(f);
+            dsp::WavData w;
+            if (size <= 0 || size > 12 * 1024 * 1024 || !dsp::loadWav(e.path, w)) continue;
+            const size_t most = (size_t)(w.sampleRate * 30.0);
+            dg::Vec mono(std::min(w.numFrames(), most), 0.0f);
+            for (const auto& ch : w.channels) for (size_t k = 0; k < mono.size(); ++k) mono[k] += ch[k];
+            DigiData d;
+            if (makeDigi(e.name, std::move(mono), w.sampleRate, d)) digis_->add(std::move(d));
+        }
+    }
+
     void run()
     {
-        int idleMs = 0;
+        int idleMs = 1500;   // the WAV files soon after the start
         while (!quit_.load(std::memory_order_relaxed))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -1113,17 +1405,25 @@ private:
             else if (r == 3) doInsLoad();
             else if (r == 4) doInsSave();
             else if (r == 5) doInsDelete();
+            else if (r == 6) doPeek();
+            else if (r == 7) doDelete();   // 2.9
             else if ((idleMs += 20) >= 2000)   // a stick plugged in, a file copied on: look again
             {
                 idleMs = 0;
                 rescan(selected_.load(std::memory_order_relaxed));
                 rescanIns(insSelected_.load(std::memory_order_relaxed));
+                scanDigis();
+                if (digis_ != nullptr) digis_->freeOld();
             }
+            else if (refill_.load()) scanDigis();
         }
     }
 
     const Pattern* pattern_ = nullptr;
     const InsBank* bank_ = nullptr;   // 2.2
+    DigiBank* digis_ = nullptr;       // 2.8
+    std::atomic<bool> refill_{ false };
+    std::vector<std::string> digiTried_;   // worker only
     std::thread    thread_;
     std::atomic<bool> quit_{ false };
     // worker only
@@ -1135,13 +1435,15 @@ private:
     std::atomic<unsigned> gen_{ 0 };
     std::atomic<int> movedIndex_{ 0 }, selected_{ 0 };
     std::atomic<int> req_{ 0 }, result_{ kNone };
-    int reqIndex_ = 0, reqSpeed_ = 0, reqChip_ = -1;  // written by the audio thread before req_
+    int reqIndex_ = 0, reqSpeed_ = 0, reqChip_ = -1, reqTempo_ = 0;  // written by the audio thread before req_
     SongData song_;                                   // written by the worker before result_ (2.4)
-    bool resIsSong_ = false;
+    bool resIsSong_ = false, reqFresh_ = false, foundPattern_ = false;
     int resSpeed_ = 0, resIndex_ = 0;
     InsData resIns_[kNumIns];                         // 2.2
     uint64_t resInsMask_ = 0;
-    int resChip_ = -1;
+    int resChip_ = -1, resTempo_ = 0;
+    int reqMix_[4] = { 100, 100, 100, 100 }, resMix_[4] = { 100, 100, 100, 100 };   // 2.8
+    bool resHasMix_ = false;
     // 2.6: USER bank
     std::vector<Entry> insEntries_;                   // worker only
     InsList insLists_[2];
