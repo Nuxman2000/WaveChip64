@@ -17,8 +17,8 @@ Deutsche Anleitung: [WaveChip64 Anleitung.pdf](WaveChip64%20Anleitung.pdf) und [
 | ![MASTER page](images/master.png) | ![TRACKER page with the mixer](images/mixer.png) |
 | **DRUMS** | **INSTR** |
 | ![DRUMS page](images/drums.png) | ![INSTR page](images/instr.png) |
-| **OSC** | |
-| ![OSC page](images/osc.png) | |
+| **SID and MIDI converter** | **OSC** |
+| ![SID page after converting a tune](images/sid.png) | ![OSC page](images/osc.png) |
 
 ## What you need
 
@@ -28,7 +28,7 @@ Deutsche Anleitung: [WaveChip64 Anleitung.pdf](WaveChip64%20Anleitung.pdf) und [
 
 ## Install
 
-1. Unzip the download. Copy the folder `Nuxman - VST - WaveChip64` into a folder named exactly `VST2 Plugins` at the top level of a drive: internal storage, SD card or USB stick. Keep the folder name as it is.
+1. Copy the folder `Nuxman - VST - WaveChip64` into a folder named exactly `VST2 Plugins` at the top level of a drive: internal storage, SD card or USB stick. Keep the folder name as it is.
 2. On the MPC, open **Preferences > Enhancements (Beta)** and switch on **Enable Enhancements** and **External Plugin Support**.
 3. Restart the MPC if the plugin does not appear. Press the **Sounds** button and choose **Plugins**: WaveChip64 is there with its own tile, in the group **External Plugins**. You also find it under **External Plugins** when you add a plugin track.
 
@@ -53,6 +53,7 @@ On the TRACKER and INSTR pages, **?** switches on help: tap any button or column
 | DRUMS | Drum Kit on/off, Drum Tune, Drum Decay, Kit Type, key map of the kit |
 | TRACKER | Patterns, songs, pattern files, help |
 | INSTR | The 35 tracker instruments and the instrument library |
+| SID | Turns a SID music file (since 2.10) or a MIDI file (since 2.13) into a tracker song, right on the MPC |
 
 ### Sound
 
@@ -124,7 +125,7 @@ Each cell holds:
 | Effect | 1 Slide Up, 2 Slide Down, 3 Arpeggio, 4 Pulse Width, 5 Volume |
 | Value | `00` to `FF`, hexadecimal |
 
-Slides and arpeggio work on notes without an instrument.
+All effects work with and without an instrument.
 
 **Hearing it:** press PLAY on the MPC. **TRACKER** at the bottom left must be **ON** (green); since 2.8.1 it is on from the start, and loading a preset does not change it. While it shows a red **OFF**, the tracker stays silent. An empty tracker does nothing, so the arpeggiator and the rhythm gate work as usual.
 
@@ -143,7 +144,7 @@ The volumes are on top of effect 5 of single notes, do not touch the notes you p
 Musicians of the 1980s made the sound chip play short 4-bit samples by changing its volume thousands of times a second: guitars, drums, speech. The fourth column, **DIGI**, does that. It plays one sound at a time, a new one cuts the old one.
 
 1. Tap a cell in the DIGI column. The box at INSTRUMENT turns orange and shows the number and name of the sound.
-2. Pick the sound with the arrows next to it, set the pitch with the *Note* knob. With **REC** on, the pads write digis while the cursor is in this column.
+2. Tap that box and pick the sound from the list, or turn the data wheel. Set the pitch with the *Note* knob. With **REC** on, the pads write digis while the cursor is in this column.
 3. `===` stops a sound, `CLR` clears the cell. Effects 1, 2 and 5 (slide up, slide down, volume) work here too, *Cell Wave* has no function.
 
 Eight sounds are built in: `1` Guitar, `2` Orch Hit, `3` Kick, `4` Snare, `5` to `7` Toms, `8` Wow. The guitar is in tune at `A-2`, the others play at their natural pitch at `C-4`. The pattern **chip song digi** shows them in a tune.
@@ -188,6 +189,10 @@ Files are plain text. Put your own in a folder named `WaveChip64 Patterns` at th
 | `(STICK: 0 of 5 .txt)` | the folder is there, but none of its 5 files ends in `.txt` |
 | `(no USB stick or card)` | the plugin sees no drive |
 
+- **Tap the file name** (since 2.10) to open a list of all files. Scroll by swiping over the names (since 2.11, in all lists), with the bar or the arrows, or step through it with the data wheel, and tap a file to choose it. The list closes, and LOAD loads the file. It shows up to 256 files.
+- **Delete a whole folder** (since 2.11): tap the folder in the list, then **DEL**. After the question *DELETE THE WHOLE FOLDER?* all its pattern files are gone for good. Folders that came with the plugin cannot be deleted.
+- **Folders** (since 2.10.1) have a **+** in the list. Tap one to see its files below it, tap it again to close it. Folders you make yourself in `WaveChip64 Patterns` work too, one level deep. DEL deletes only the chosen file; when a folder is empty after that, it goes as well.
+- **INSTRUMENT** works the same way: tap it for a list of all 35 instruments with their names. Sounds from the banks show their own name. All others, such as the ones from a SID file, get a short description of how they sound, for example *PULSE BASS* or *NOISE DRUM*.
 - **LOAD** asks first if there is already something in the tracker. A song file replaces the whole song. For a pattern file on top of a song you choose (since 2.8.2): **NEW** clears the tracker and loads only this pattern, **INSERT** puts it into the pattern shown and keeps the song, **NO** cancels.
 - **SAVE** writes a new file and never overwrites one. The tempo of the MPC is written into it. The frame around the file name shows the result: yellow is busy, green loaded, cyan saved, red an error.
 - **DEL** (since 2.9) deletes the chosen file after a question. It only works on your own files in a `WaveChip64 Patterns` folder; for the files that come with the plugin it is grey. What is in the tracker stays.
@@ -214,18 +219,54 @@ There are 35 instruments, `1` to `9` and `A` to `Z`. Every project starts with t
 
 **SAVE** stores the instrument you are editing as a new USER sound and never overwrites one. Every sound is a small text file in the folder `WaveChip64 Instruments` at the top level of the drive the plugin is on, so you can use it in every project, copy it to another MPC or share it. New sounds are called `USER 01`, `USER 02` and so on. To rename one, rename its file on a computer. **DEL** deletes the chosen USER sound after a question; instruments in your songs stay as they are.
 
-### MIDI and SID converter
+### SID page: convert on the MPC (since 2.10)
+
+Since 2.10.2 long pitch slides of the tune become slides in the pattern, and ring mod and sync follow the neighbouring voice as in the original (`ring 2`, `sync 2` in the file; older versions read the 2 as off).
+
+Put your `.sid` files into a folder named `WaveChip64 SID` at the top level of a USB stick, SD card or internal drive. The plugin creates this folder on its own drive. Files at the top level of a stick or drive are found too.
+
+1. **File:** tap the big box and choose a file from the list, or step through the files with the data wheel or Q-Link 1.
+   **PLAY** plays the tune from the SID file, so you can listen before you convert. The list has a play button in every row, too. While it plays, another *Tune* or file goes on at once. A second tap, **TO TRACKER** or starting the MPC stops it. It sounds close to the original, but is not an exact copy of the chip.
+2. **CONVERT:** the plugin plays the tune silently and writes down notes, instruments and samples. The bar shows the progress, a second tap stops it. You can keep playing meanwhile.
+3. **SAVE AS PATTERN:** writes the song as a pattern file. Every SID file gets its own folder, for example `WaveChip64 Patterns/Tetris/Tetris 1.txt`. The number is the tune in the SID file. Nothing is overwritten: if the name is taken by another version, the new file is called `Tetris 1A`.
+4. **TO TRACKER:** loads the saved file into the tracker. It asks first if the tracker is not empty. Then tap TRACKER yourself (a plugin cannot change the page) and set the MPC to the BPM and bars shown there.
+
+**File and tune are two things:** a SID file often holds several pieces, for example title music, levels and sound effects. *Tune* picks the piece inside the file.
+
+- White values are the defaults of the file, orange ones have been changed. **DEFAULTS** sets everything back after a question.
+- After the first CONVERT, changes to the other values count at once. Only a new file, tune or *Length* needs CONVERT again.
+- **CONVERT ALL** (only for files with several tunes) converts every tune. **SAVE ALL** then writes one pattern file per tune into the folder of the SID file, for example `Tetris 1`, `Tetris 2`. **TO TRACKER** loads the one chosen with *Tune*. Sound effects shorter than 6 seconds are skipped. To convert one of them, switch CONVERT ALL off and pick it with *Tune*.
+- **Since 2.10.4** many tunes are converted more exactly: notes ring as long as in the original, pitch changes after the note end are kept, and more files play at all. Songs you converted earlier do not change; convert them again.
+- **Samples (since 2.10.4):** a sound from a SID file can be up to 120,000 values long (15 seconds at 8 kHz, before: 5 seconds). Tunes that play their music inside the start routine keep their first 4 seconds. Older versions cut such long sounds in song files and do not load them from MPC projects.
+- **Tied notes (since 2.10.4):** a note with *Slide Up* and value 0 and the same instrument as the sounding note only changes the pitch, without a new attack. The converter writes legato melodies this way. Older versions start such notes anew.
+- Very fast tunes get 8 instead of 4 rows per beat, so the tempo stays within the range of the MPC.
+- **Drums and filter (since 2.13.1):** short drums end after as many frames (1/50 s) as in the original. The instrument line says so with `stop 3` before `table`; older versions pass over it and hold the sound for the whole row. Filter values are turned into the frequency that PLAY uses, so filtered basses sound brighter. The INSTR page does not show `stop` yet; loading a PRESET clears it. Convert songs again to get this.
+- **BASIC programs (since 2.12):** SID files whose name ends in *_BASIC* work too, with PLAY and CONVERT. A small BASIC interpreter of its own runs them; it contains nothing of the original ROM. The tempo is a close estimate, usually within a few percent. **BASIC PROGRAM WITHOUT MUSIC** means the program needs a key press or parts of the original computer that are not here.
+- The first 64 tunes of a file can be reached. The list shows up to 256 files.
+- The settings of this page are not saved with the project. The song in the tracker is.
+
+**MIDI files on the SID page (since 2.13):** put `.mid` files into the same folder `WaveChip64 SID`. The list shows **SID** or **MIDI** beside every name. Choosing, PLAY, CONVERT, SAVE and TO TRACKER work as with a SID file, the page just shows other values:
+
+- **VOICES:** *3* makes one pattern file. *6* makes two, `Name A` and `Name B`. A goes into this WaveChip64, B into a second WaveChip64 on another track (load it there under PATTERN FILE). Both start together with the MPC.
+- **LISTEN:** what PLAY plays with 6 voices: part A, both together or part B. It changes nothing in the files.
+- **CHORDS:** *ARP* plays chords as fast arpeggios, *ONE* only the highest note. **GAPS:** *FILL* lets another track play where a voice rests. **DRUMS** and **BENDS** switch drums and pitch bends (as slides) on and off.
+- **FROM BAR / TO BAR** takes a part of the song, **ROWS** sets the rows per beat. After CONVERT, **WHO PLAYS** shows which track each voice got and **HEARD** how many notes of the file are still there.
+- PLAY converts the file with the values of the page and plays the result. Turn a value and it goes on with it at the same place. It sounds plainer than the tracker (no effects, no chip character of the preset).
+- The plugin decides which track goes to which voice. To set that for each track yourself, use the converter for the computer. With the same settings both write the same notes.
+- Files that are there already stay: the new ones are called `Name 2`, or `Name A2` and `Name B2`.
+
+### MIDI and SID converter for the computer
 
 `Content/Converter/MIDI and SID to WaveChip64.html` turns a MIDI file or a SID music file into a song file for the tracker. Open it on a computer with a double click. It runs in your browser, needs no internet connection, and your music file stays on your computer.
 
 1. Choose a file.
-2. For MIDI, assign the tracks to the three voices. For SID, pick the tune.
+2. For SID, pick the tune. For MIDI, the converter picks the tune, the bass, the chords and the drums and gives each a voice; you can change voice, instrument and octave of every track. Since 2.12: **chords become fast arpeggios** (or one note, as you like), drums and bass share a voice (drum hit and bass note become one instrument), and tracks set to **+** take over a voice for whole sections in which it is silent. **Voices: 6** writes two files, A and B: load WaveChip64 on two MPC tracks, one file on each, and they play together. The page shows how many of the notes are heard. Drums use the shipped drum instruments; pitch bends become slides, piano, bell and plucked chords fade out, volume changes of the MIDI file are not used. Runs faster than the rows lose some notes, and tracks set to **+** leave such passages out: use more rows per beat for them.
 3. Save the song file and copy it into `WaveChip64 Patterns`.
 4. Load it on the TRACKER page and set the MPC to the BPM and the number of bars shown in the title bar.
 
 If a SID tune plays samples through the volume register, the converter takes them over: the sounds and their notes go into the DIGI column. Very fast chains of short samples are joined into longer sounds.
 
-Vibrato, fast slides and long filter moves are lost. Samples made in other ways, for example with pulse width tricks, are not found. Please convert and share only music you have the rights to.
+For both converters: vibrato, fast slides and long filter moves are lost. Samples made in other ways, for example with pulse width tricks, are not found. Please convert and share only music you have the rights to.
 
 ## Good to know
 

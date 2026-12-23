@@ -43,6 +43,7 @@ constexpr int kInsBytes = 48;
 constexpr int kSweepMin = -32, kSweepMax = 31;
 constexpr int kPitchMin = -48, kPitchMax = 48;
 constexpr int kLoopOff = 16;
+constexpr int kStopMax = 48;
 constexpr int kNumStepWaves = 10;      // 0 = end of the table, 1 = keep the waveform, 2..9 = waveform choice 0..7
 
 // byte offsets
@@ -55,10 +56,11 @@ enum InsField
     kICutSweep,                        // signed, stored + 128: cutoff steps per frame
     kIPw,                              // 0..255 = 0..100 %
     kIPwSweep,                         // signed, stored + 128: width steps per frame
-    kIRing, kISync,                    // 0 / 1
+    kIRing, kISync,                    // 0 off, 1 on (Mod Tune), 2 on, driven by the voice next to it (2.10.2)
     kISpeed,                           // 1..4 frames per table step
     kILoop,                            // 0..15, 16 = off (stay on the last step)
-    kIReserved1, kIReserved2,
+    kIStop,                            // 2.13.1: silent after so many frames (1/50 s), 0 = as long as the note
+    kIReserved2,
     kISteps                            // 16 x { wave code, pitch + 64 }
 };
 
@@ -90,9 +92,10 @@ inline void sanitiseIns(InsData& d)
     lim(kIFilter, 0, 3, 0); lim(kIRes, 0, 15, 0);
     lim(kICutSweep, 128 + kSweepMin, 128 + kSweepMax, 128);
     lim(kIPwSweep, 128 + kSweepMin, 128 + kSweepMax, 128);
-    lim(kIRing, 0, 1, 0); lim(kISync, 0, 1, 0);
+    lim(kIRing, 0, 2, 0); lim(kISync, 0, 2, 0);
     lim(kISpeed, 1, 4, 1); lim(kILoop, 0, kLoopOff, kLoopOff);
-    d.b[kIReserved1] = d.b[kIReserved2] = 0;
+    lim(kIStop, 0, kStopMax, 0);
+    d.b[kIReserved2] = 0;
     for (int s = 0; s < kInsSteps; ++s)
     {
         uint8_t& w = d.b[kISteps + 2 * s];

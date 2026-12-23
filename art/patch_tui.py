@@ -47,6 +47,7 @@ TRACKER_TAB = "TRACKER"
 TRACKER_KNOBS = {"Note", "Cell Wave", "Effect", "Fx Value"}
 MIXER_KNOBS = ["Vol Voice 1", "Vol Voice 2", "Vol Voice 3", "Vol Digi"]     # 2.8, top to bottom
 INSTR_TAB = "INSTR"
+SID_TAB = "SID"                                       # 2.10
 # (level parameter name, peak parameter name): left, right
 METERS = [("Meter L", "Peak L"), ("Meter R", "Peak R")]
 
@@ -358,7 +359,7 @@ def main():
 
     # TRACKER (2.4.3): HELP mode (help_page.py): tap areas, the panel and the "?" picture on top of
     # everything, shown only while "Help" is on; then the "?" touch itself (a Toggle Switch)
-    import help_page, instr_help
+    import help_page, instr_help, sid_help
     help_at = len(trk_entries)   # 2.9: DEL goes in here, under the help areas
     trk_entries.extend(json.loads(json.dumps(help_page.entries(index)), object_pairs_hook=Obj))
     trk_entries.extend(json.loads(json.dumps(help_page.load_ask_entries(index)), object_pairs_hook=Obj))
@@ -367,20 +368,35 @@ def main():
     # radio groups (Button entries with a buttonId) need named steps on their parameter
     # ("replacementStrings", docs/ui-reference.md 3.3): the help areas on "Help Topic", and the page
     # buttons of the table on "Trk Page"
+    # 2.10: long number ranges get a name for every value as well: the MPC then turns them one step per click
+    # of the data wheel or Q-Link instead of about a hundredth of the range (three files at a time).
+    # The ranges are those of the parameters (params.json does not hold them).
+    chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    steps = [(pname, [text(v) for v in range(lo, hi + 1)]) for pname, lo, hi, text in (
+        ("Sid File", 0, 255, lambda v: str(v + 1)), ("Pat File", 0, 255, lambda v: str(v + 1)), ("Sid Tune", 0, 63, lambda v: str(v + 1)),
+        ("Sid Length", 1, 60, lambda v: "%d s" % (10 * v)), ("Sid From", 1, 256, str), ("Sid To", 0, 256, lambda v: str(v) if v else "End"),
+        ("Sid Speed", -40, 40, lambda v: "%+.2f" % (v / 4)), ("Sid Loop At", 0, 63, lambda v: "%02X" % v),
+        ("Cur Instr", 0, 35, lambda v: chars[v] if v else "--"), ("Cur Digi", 0, 35, lambda v: chars[v] if v else "--"))]
     page_data = get(tui, "pageData")
     try:
         repl = get(page_data, "replacementStrings")
     except KeyError:
         repl = []
         page_data.append(("replacementStrings", repl))
-    for pname, strings in (("Help", ["Off", "On"]), ("Mixer", ["Off", "On"]),
+    for pname, strings in tuple(steps) + (("Help", ["Off", "On"]), ("Mixer", ["Off", "On"]),
                            ("Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, help_page.NUM_TOPICS)]),
                            ("Ins Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, instr_help.NUM_TOPICS)]),
                            ("Lib Bank", ["Preset", "User"]),
                            ("Del Ask", ["Off", "Ask", "Yes"]),
-                           ("File Del Ask", ["Off", "Ask", "Yes"]), ("File Own", ["No", "Yes"]),   # 2.9
+                           ("File Del Ask", ["Off", "Ask", "Yes"]), ("Dir Del Ask", ["Off", "Ask", "Yes"]), ("File Own", ["No", "Yes"]),   # 2.9
                            ("Undo Avail", ["No", "Yes"]), ("Clear Ask", ["Off", "Ask", "Pattern", "Song"]),
                            ("Trk Page", ["00", "10", "20", "30"]),
+                           ("List Open", ["Off", "Sid", "Files"]), ("Sid Multi", ["No", "Yes"]),               # 2.10
+                           ("Sid Changed", ["No", "Yes"]), ("Sid Playing", ["No", "Yes"]), ("Ins Digi", ["No", "Yes"]), ("Sid All", ["Off", "On"]),
+                           ("Sid Ask", ["Off", "Defaults", "All", "Replace", "Yes"]),
+                           ("Sid Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, sid_help.NUM_TOPICS)]),
+                           ("Midi Page", ["No", "Yes"]), ("Midi Saved", ["No", "Yes"]), ("Midi Help", ["No", "Yes"]),      # 2.13
+                           ("Midi Help Topic", ["Intro"] + ["Topic %d" % k for k in range(1, sid_help.NUM_TOPICS)]),
                            ("Load Ask", ["Off", "Ask", "Yes", "Ask Pattern", "Insert"])):
         key = "Parameter %d" % index[pname]
         repl[:] = [r for r in repl if get(r, "key") != key]
@@ -410,6 +426,81 @@ def main():
                                                                     ("value", "Parameter %d" % index[param])])])])),
             ("bounds", Obj(bounds))]))
 
+    # 2.10: the same with any visibility condition (parameter, value, steps) and, with bank, the Q-Link column
+    # of that parameter; the data wheel then turns it (as FOCUS_TAPS)
+    import sid_page, sid_help, midi_page
+
+    def add_tap(into, name, image, param, x, y, w, h, shown=None, bank=None, wheel=None):
+        t_def = copy.deepcopy(knob_def)
+        act = copy.deepcopy(q_action)
+        put(act, "handler", "Toggle Switch")
+        put(act, "handleName", "Parameter %d" % index[param])
+        acts = [act]
+        if bank:
+            qcol = copy.deepcopy(q_action)
+            put(qcol, "handleName", "Parameter %d" % index[bank])
+            acts.append(qcol)
+        put(t_def, "actions", acts)
+        put(t_def, "componentsData", [child("face", "Image", Obj([("version", 2), ("imageType", "FilmStrip"),
+                                                                 ("colour", "0"), ("image", image),
+                                                                 ("numFrames", 1), ("handleName", "Data")]),
+                                            "0 0 %d %d" % (w, h))])
+        key = "sid_tap_" + name.lower().replace(" ", "_")
+        defs.append(Obj([("key", key), ("value", t_def)]))
+        bounds = [("version", 2 if shown else 1), ("acceptsHWFocus", "Yes" if bank else "No"), ("showWhenDataModelInvalid", "Show"),
+                  ("whenVisible", "Always"), ("boundsType", "Absolute"), ("bounds", "%d %d %d %d" % (x, y, w, h))]
+        if shown:
+            bounds.append(("additionalInvalidatingHandles", [help_page.shown_while(index, *shown)]))
+        into.append(Obj([
+            ("version", 2),
+            ("componentData", Obj([("version", 1), ("name", name), ("type", key),
+                                   ("data", Obj([("version", 1), ("handleName", "Data")]))])),
+            ("handle remapping", Obj([("version", 1), ("map", [Obj([("key", "Data"),
+                                                                    ("value", "Parameter %d" % index[wheel or bank or param])])])])),
+            ("bounds", Obj(bounds))]))
+
+    def add_list(into, which):
+        """The scrolling file list over a page: pictures, the scroll bar (a knob dragged up and down), taps."""
+        spec = sid_page.LISTS[which]
+        shown = ("List Open", spec["open"], 3)
+        into.extend(json.loads(json.dumps(sid_page.list_pictures(index, which)), object_pairs_hook=Obj))
+        by, bh = spec["bar"]
+        w, h = sid_page.THUMB_W, bh - 108
+        s_def = copy.deepcopy(knob_def)
+        put(s_def, "actions", [])
+        put(s_def, "componentsData", [child("bar", "Knob", Obj([("version", 3), ("knobType", "FilmStrip"),
+                                                                ("filmStrip", "list_thumb_%s.png" % which),
+                                                                ("numFrames", sid_page.SCROLL_STEPS), ("invert", False),
+                                                                ("dragOrientation", "Vertical"), ("handleName", "Data")]),
+                                            "0 0 %d %d" % (w, h))])
+        key = "list_scroll_" + which
+        defs.append(Obj([("key", key), ("value", s_def)]))
+        into.append(Obj([
+            ("version", 2),
+            ("componentData", Obj([("version", 1), ("name", "List Scroll"), ("type", key),
+                                   ("data", Obj([("version", 1), ("handleName", "Data")]))])),
+            ("handle remapping", Obj([("version", 1), ("map", [Obj([("key", "Data"),
+                                                                    ("value", "Parameter %d" % index["List Scroll"])])])])),
+            ("bounds", Obj([("version", 2), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Hide"),
+                            ("whenVisible", "Always"), ("boundsType", "Absolute"),
+                            ("bounds", "%d %d %d %d" % (sid_page.THUMB_X, by + 54, w, h)),
+                            ("additionalInvalidatingHandles", [help_page.shown_while(index, *shown)])]))]))
+        # 2.11: the names: an XY pad with an empty puck; its values go back to 0 when the finger lifts
+        into.append(Obj([
+            ("version", 2),
+            ("componentData", Obj([("version", 1), ("name", "List Swipe"), ("type", "XYPad"),
+                                   ("data", Obj([("version", 1),
+                                                 ("xPositionHandle", "ResetOnGestureEnd/Parameter %d" % index["Swipe X"]),
+                                                 ("yPositionHandle", "ResetOnGestureEnd/Parameter %d" % index["Swipe Y"]),
+                                                 ("image", "list_puck.png")]))])),
+            ("handle remapping", Obj([("version", 1), ("map", [])])),
+            ("bounds", Obj([("version", 2), ("acceptsHWFocus", "No"), ("showWhenDataModelInvalid", "Hide"),
+                            ("whenVisible", "Always"), ("boundsType", "Absolute"),
+                            ("bounds", "%d %d %d %d" % sid_page.swipe_rect(which)),
+                            ("additionalInvalidatingHandles", [help_page.shown_while(index, *shown)])]))]))
+        for tap in sid_page.list_taps(which):
+            add_tap(into, *tap, shown=shown)
+
     add_toggle("Help Toggle", *help_page.HELP_TOGGLE[1:])
     # 2.9: DEL beside SAVE: grey always, the red button on top only for the player's own files ("File Own")
     del_entries = []
@@ -424,6 +515,9 @@ def main():
                                                                  ux, tracker_page.TOOL_Y, tracker_page.SEG_W, tracker_page.TOOL_H)), object_pairs_hook=Obj))
     add_toggle("Undo", "trk_undo.png", "Tap Undo", ux, tracker_page.TOOL_Y, tracker_page.SEG_W, tracker_page.TOOL_H,
                shown_while="Undo Avail", into=del_entries)
+    for tap in sid_page.FIELD_TAPS:                      # 2.10: PATTERN FILE and INSTRUMENT open their lists
+        add_tap(del_entries, *tap)
+    add_list(del_entries, "files")
     trk_entries[help_at:help_at] = del_entries
 
     # INSTR (2.2): same build as TRACKER: only the four table knobs keep their generated picture
@@ -493,6 +587,59 @@ def main():
     if len(get(ins_tab, "qlinkBoundsData")) != 4:
         sys.exit("INSTR: expected 4 Q-Link areas")
     put(ins_tab, "qlinkBoundsData", instr_page.BLOCK_RECTS + [instr_page.COL4_RECT])
+
+    # SID (2.10): three knobs without the MPC's value text (it is drawn from letters, sid_page.py), the
+    # pictures, one Q-Link zone per card, the taps; then the file list, the questions and the help on top
+    sid_entries = tab_entries(SID_TAB)
+    sid_entries[:] = [e for e in sid_entries if not isinstance(e, Obj)
+                      or get(get(e, "componentData"), "name") in sid_page.KNOBS]
+    if len(sid_entries) != 3:
+        sys.exit("SID: expected 3 knobs, found %d" % len(sid_entries))
+    s_def = copy.deepcopy(knob_def)
+    put(s_def, "actions", [a for a in get(s_def, "actions") if get(a, "handler") != "Show Overlay"])
+    kept = [ch for ch in get(s_def, "componentsData") if get(get(ch, "componentData"), "type") != "Label"
+            or get(get(get(ch, "componentData"), "data"), "type") != "Value"]
+    if len(kept) != len(get(s_def, "componentsData")) - 1:
+        sys.exit("SID: the knob definition has no value text to remove")
+    put(s_def, "componentsData", kept)
+    defs.append(Obj([("key", "knobUni_sid"), ("value", s_def)]))
+    for e in sid_entries:
+        bnd = get(e, "bounds")
+        x, y, w, h = (int(v) for v in get(bnd, "bounds").split())
+        put(bnd, "bounds", "%d %d %d %d" % (sid_page.KNOB_X, sid_page.KNOB_Y[art.SLOT_Y.index(y)], w, h))
+        put(get(e, "componentData"), "type", "knobUni_sid")
+    sid_entries[:0] = json.loads(json.dumps(midi_page.under(index)), object_pairs_hook=Obj)      # 2.13: a MIDI file's captions, below the knobs
+    sid_entries.extend(json.loads(json.dumps(sid_page.entries(index)), object_pairs_hook=Obj))
+    for name, rect, param in sid_page.QLINK_ZONES:
+        _x, _y, w, h = (int(v) for v in rect.split())
+        z_def = copy.deepcopy(knob_def)
+        put(z_def, "actions", [a for a in get(z_def, "actions") if get(a, "handler") == "Q-Link"])
+        put(z_def, "componentsData", [child("area", "Image", Obj([("version", 2), ("imageType", "FilmStrip"),
+                                                                 ("colour", "0"), ("image", "sid_tapcard.png"),
+                                                                 ("numFrames", 1), ("handleName", "Data")]),
+                                            "0 0 %d %d" % (w, h))])
+        key = "sid_" + name.lower().replace(" ", "_")
+        defs.append(Obj([("key", key), ("value", z_def)]))
+        sid_entries.append(Obj([
+            ("version", 2),
+            ("componentData", Obj([("version", 1), ("name", name), ("type", key),
+                                   ("data", Obj([("version", 1), ("handleName", "Data")]))])),
+            ("handle remapping", Obj([("version", 1), ("map", [Obj([("key", "Data"),
+                                                                    ("value", "Parameter %d" % index[param])])])])),
+            ("bounds", Obj([("version", 1), ("acceptsHWFocus", "Yes"), ("showWhenDataModelInvalid", "Show"),
+                            ("whenVisible", "Always"), ("boundsType", "Absolute"), ("bounds", rect)]))]))
+    for tap in sid_page.TAPS:
+        add_tap(sid_entries, *tap)
+    add_list(sid_entries, "sid")
+    sid_entries.extend(json.loads(json.dumps(sid_page.ask_entries(index)), object_pairs_hook=Obj))
+    sid_entries.extend(json.loads(json.dumps(midi_page.saved(index)), object_pairs_hook=Obj))
+    sid_entries.extend(json.loads(json.dumps(sid_help.entries(index)), object_pairs_hook=Obj))
+    sid_entries.extend(json.loads(json.dumps(midi_page.help_entries(index)), object_pairs_hook=Obj))
+    add_toggle("Sid Help Toggle", *sid_help.HELP_TOGGLE, into=sid_entries)
+    sid_tab = next(t for t in get(get(tui, "pageData"), "tabs") if get(t, "tabName") == SID_TAB)
+    if len(get(sid_tab, "qlinkBoundsData")) != 4:
+        sys.exit("SID: expected 4 Q-Link areas")
+    put(sid_tab, "qlinkBoundsData", [tracker_page.COL4_RECT] + sid_page.CARD_RECTS)
 
     # 1.3.6: every fader gets its own copy of the fader definition with its own
     # coloured runner strip (fader_<param>.png) and the taller fader component.
@@ -631,7 +778,7 @@ def main():
     print("wrote", os.path.relpath(out, ROOT), "with", 2 * len(METERS), "meter images on", MASTER_TAB,
           "the kit keymap on", DRUMS_TAB, "and", switches, "detent switches;",
           names_removed, "name labels replaced by painted captions;", faders, "faders with their own runner colour;",
-          len(trk_entries), "entries on", TRACKER_TAB, "and", len(ins_entries), "on", INSTR_TAB)
+          len(trk_entries), "entries on", TRACKER_TAB, ",", len(ins_entries), "on", INSTR_TAB, "and", len(sid_entries), "on", SID_TAB)
 
 
 if __name__ == "__main__":

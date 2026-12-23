@@ -1,75 +1,165 @@
 {
-  "kit": { "theme": "violet", "accent": "ff7c70da" },
+  "kit": {
+    "theme": "violet",
+    "accent": "ff7c70da"
+  },
   "qlinkGroups": "columns",
   "pages": [
     {
       "name": "MASTER",
       "background": "bg_master.png",
       "controls": [
-        { "param": "Waveform", "widget": "knob", "overlay": "menu" },
+        {
+          "param": "Waveform",
+          "widget": "knob",
+          "overlay": "menu"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Chip", "widget": "knob" },
+        {
+          "param": "Chip",
+          "widget": "knob"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Width", "widget": "knob" },
+        {
+          "param": "Width",
+          "widget": "knob"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Decimate", "widget": "knob" }
+        {
+          "param": "Decimate",
+          "widget": "knob"
+        }
       ]
     },
     {
       "name": "OSC",
       "background": "bg_osc.png",
       "controls": [
-        { "param": "Waveform", "widget": "knob", "overlay": "menu" },
-        { "param": "Coarse", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Mod Tune", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Volume", "widget": "fader" },
-
-        { "param": "Pulse Width", "widget": "knob" },
-        { "param": "Fine", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Ring Mod", "widget": "knob" },
-        { "param": "Width", "widget": "knob" },
-
-        { "param": "PWM Depth", "widget": "knob" },
-        { "param": "Bend Range", "widget": "knob" },
-        { "param": "Hard Sync", "widget": "knob" },
-        { "param": "Velocity", "widget": "knob" },
-
-        { "param": "PWM Rate", "widget": "knob" },
+        {
+          "param": "Waveform",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Coarse",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Mod Tune",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Volume",
+          "widget": "fader"
+        },
+        {
+          "param": "Pulse Width",
+          "widget": "knob"
+        },
+        {
+          "param": "Fine",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Ring Mod",
+          "widget": "knob"
+        },
+        {
+          "param": "Width",
+          "widget": "knob"
+        },
+        {
+          "param": "PWM Depth",
+          "widget": "knob"
+        },
+        {
+          "param": "Bend Range",
+          "widget": "knob"
+        },
+        {
+          "param": "Hard Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "Velocity",
+          "widget": "knob"
+        },
+        {
+          "param": "PWM Rate",
+          "widget": "knob"
+        },
         "empty",
         "empty",
-        { "param": "Voices", "widget": "knob" }
+        {
+          "param": "Voices",
+          "widget": "knob"
+        }
       ]
     },
     {
       "name": "ENV+FLT",
       "background": "bg_env.png",
       "controls": [
-        { "param": "Attack", "widget": "fader" },
-        { "param": "Cutoff", "widget": "knob" },
-        { "param": "Flt Env", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Bit Crush", "widget": "knob" },
-
-        { "param": "Decay", "widget": "fader" },
-        { "param": "Resonance", "widget": "knob" },
-        { "param": "Key Track", "widget": "knob" },
-        { "param": "Decimate", "widget": "knob" },
-
-        { "param": "Sustain", "widget": "fader" },
-        { "param": "Filter", "widget": "knob" },
+        {
+          "param": "Attack",
+          "widget": "fader"
+        },
+        {
+          "param": "Cutoff",
+          "widget": "knob"
+        },
+        {
+          "param": "Flt Env",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Bit Crush",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay",
+          "widget": "fader"
+        },
+        {
+          "param": "Resonance",
+          "widget": "knob"
+        },
+        {
+          "param": "Key Track",
+          "widget": "knob"
+        },
+        {
+          "param": "Decimate",
+          "widget": "knob"
+        },
+        {
+          "param": "Sustain",
+          "widget": "fader"
+        },
+        {
+          "param": "Filter",
+          "widget": "knob"
+        },
         "empty",
         "empty",
-
-        { "param": "Release", "widget": "fader" },
-        { "param": "Chip", "widget": "knob" },
+        {
+          "param": "Release",
+          "widget": "fader"
+        },
+        {
+          "param": "Chip",
+          "widget": "knob"
+        },
         "empty",
         "empty"
       ]
@@ -78,97 +168,323 @@
       "name": "ARP+VIB",
       "background": "bg_arp.png",
       "controls": [
-        { "param": "Arp", "widget": "knob", "overlay": "menu" },
-        { "param": "Vib Depth", "widget": "knob" },
-        { "param": "Rhythm", "widget": "knob", "overlay": "menu" },
-        { "param": "Echo Time", "widget": "knob", "overlay": "menu" },
-
-        { "param": "Arp Speed", "widget": "knob", "overlay": "menu" },
-        { "param": "Vib Rate", "widget": "knob" },
-        { "param": "Gate", "widget": "knob" },
-        { "param": "Feedback", "widget": "knob" },
-
-        { "param": "Arp Chord", "widget": "knob", "overlay": "menu" },
-        { "param": "Vib Delay", "widget": "knob" },
-        { "param": "Swing", "widget": "knob" },
-        { "param": "Echo Mix", "widget": "knob" },
-
-        { "param": "Arp Octaves", "widget": "knob" },
-        { "param": "Glide", "widget": "knob" },
+        {
+          "param": "Arp",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Vib Depth",
+          "widget": "knob"
+        },
+        {
+          "param": "Rhythm",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Echo Time",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Arp Speed",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Vib Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "Gate",
+          "widget": "knob"
+        },
+        {
+          "param": "Feedback",
+          "widget": "knob"
+        },
+        {
+          "param": "Arp Chord",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Vib Delay",
+          "widget": "knob"
+        },
+        {
+          "param": "Swing",
+          "widget": "knob"
+        },
+        {
+          "param": "Echo Mix",
+          "widget": "knob"
+        },
+        {
+          "param": "Arp Octaves",
+          "widget": "knob"
+        },
+        {
+          "param": "Glide",
+          "widget": "knob"
+        },
         "empty",
-        { "param": "Ping-Pong", "widget": "knob" }
+        {
+          "param": "Ping-Pong",
+          "widget": "knob"
+        }
       ]
     },
     {
       "name": "DRUMS",
       "background": "bg_drums.png",
       "controls": [
-        { "param": "Drum Kit", "widget": "knob" },
+        {
+          "param": "Drum Kit",
+          "widget": "knob"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Drum Tune", "widget": "knob", "polarity": "bipolar" },
+        {
+          "param": "Drum Tune",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Drum Decay", "widget": "knob", "polarity": "bipolar" },
+        {
+          "param": "Drum Decay",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
         "empty",
         "empty",
         "empty",
-
-        { "param": "Kit Type", "widget": "knob", "overlay": "menu" }
+        {
+          "param": "Kit Type",
+          "widget": "knob",
+          "overlay": "menu"
+        }
       ]
     },
     {
       "name": "TRACKER",
       "background": "bg_tracker.png",
       "controls": [
-        { "param": "Note", "widget": "knob", "overlay": "menu" },
-        { "param": "Tracker", "widget": "knob" },
-        { "param": "Vol Voice 1", "widget": "knob" },
-        { "param": "Pat File", "widget": "knob" },
-
-        { "param": "Cell Wave", "widget": "knob", "overlay": "menu" },
-        { "param": "Rows/Beat", "widget": "knob", "overlay": "menu" },
-        { "param": "Vol Voice 2", "widget": "knob" },
-        { "param": "Pattern", "widget": "knob" },
-
-        { "param": "Effect", "widget": "knob", "overlay": "menu" },
-        { "param": "Track Rec", "widget": "knob" },
-        { "param": "Vol Voice 3", "widget": "knob" },
-        { "param": "Song", "widget": "knob" },
-
-        { "param": "Fx Value", "widget": "knob" },
-        { "param": "Edit Step", "widget": "knob" },
-        { "param": "Vol Digi", "widget": "knob" },
-        { "param": "Pos Pattern", "widget": "knob" }
+        {
+          "param": "Note",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Tracker",
+          "widget": "knob"
+        },
+        {
+          "param": "Vol Voice 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Pat File",
+          "widget": "knob"
+        },
+        {
+          "param": "Cell Wave",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Rows/Beat",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Vol Voice 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Pattern",
+          "widget": "knob"
+        },
+        {
+          "param": "Effect",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Track Rec",
+          "widget": "knob"
+        },
+        {
+          "param": "Vol Voice 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Song",
+          "widget": "knob"
+        },
+        {
+          "param": "Fx Value",
+          "widget": "knob"
+        },
+        {
+          "param": "Edit Step",
+          "widget": "knob"
+        },
+        {
+          "param": "Vol Digi",
+          "widget": "knob"
+        },
+        {
+          "param": "Pos Pattern",
+          "widget": "knob"
+        }
       ]
     },
     {
       "name": "INSTR",
       "background": "bg_instr.png",
       "controls": [
-        { "param": "Ins Attack", "widget": "knob" },
-        { "param": "Ins Filter", "widget": "knob" },
-        { "param": "Ins Width", "widget": "knob" },
-        { "param": "Step", "widget": "knob" },
-
-        { "param": "Ins Decay", "widget": "knob" },
-        { "param": "Ins Cutoff", "widget": "knob" },
-        { "param": "Ins PW Swp", "widget": "knob" },
-        { "param": "Step Wave", "widget": "knob", "overlay": "menu" },
-
-        { "param": "Ins Sustain", "widget": "knob" },
-        { "param": "Ins Reso", "widget": "knob" },
-        { "param": "Ins Ring", "widget": "knob" },
-        { "param": "Step Pitch", "widget": "knob", "polarity": "bipolar" },
-
-        { "param": "Ins Release", "widget": "knob" },
-        { "param": "Ins Cut Swp", "widget": "knob", "polarity": "bipolar" },
-        { "param": "Ins Sync", "widget": "knob" },
-        { "param": "Table Loop", "widget": "knob" }
+        {
+          "param": "Ins Attack",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Filter",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Width",
+          "widget": "knob"
+        },
+        {
+          "param": "Step",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Decay",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Cutoff",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins PW Swp",
+          "widget": "knob"
+        },
+        {
+          "param": "Step Wave",
+          "widget": "knob",
+          "overlay": "menu"
+        },
+        {
+          "param": "Ins Sustain",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Reso",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Ring",
+          "widget": "knob"
+        },
+        {
+          "param": "Step Pitch",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Ins Release",
+          "widget": "knob"
+        },
+        {
+          "param": "Ins Cut Swp",
+          "widget": "knob",
+          "polarity": "bipolar"
+        },
+        {
+          "param": "Ins Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "Table Loop",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "SID",
+      "background": "bg_sid.png",
+      "controls": [
+        {
+          "param": "Sid File",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Chip",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid From",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Voice 1",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Tune",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Speed",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid To",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Voice 2",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Length",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Skip",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Loop",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Voice 3",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Rows",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Note Off",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Loop At",
+          "widget": "knob"
+        },
+        {
+          "param": "Sid Digi",
+          "widget": "knob"
+        }
       ]
     }
   ],

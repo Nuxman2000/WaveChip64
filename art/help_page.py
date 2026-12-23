@@ -75,8 +75,8 @@ TOPICS = {
                             "TEMPO AND POSITION. THE ARPEGGIATOR AND THE RHYTHM GATE ARE OFF MEANWHILE. AN EMPTY TRACKER LEAVES THEM ON."),
     15: ("REC", "ON (RED): PADS AND KEYS WRITE NOTES. MPC STOPPED: INTO THE CURSOR CELL, THEN THE CURSOR "
                 "MOVES STEP ROWS DOWN. MPC PLAYING: IN TIME, INTO THE PLAYING ROW OF THE CURSOR'S COLUMN. A HELD NOTE GETS === WHERE YOU LET GO."),
-    16: ("CURRENT INSTRUMENT", "EVERY NOTE YOU ENTER GETS THIS INSTRUMENT, AND PADS AND KEYS PLAY IT. -- = NONE (THE PRESET PLAYS). "
-                              "IT FOLLOWS THE INSTRUMENT CHOSEN ON THE INSTR PAGE. WITH THE CURSOR IN DIGI: THE SOUND OF THE DIGI COLUMN."),
+    16: ("CURRENT INSTRUMENT", "TAP FOR THE LIST. NOTES YOU ENTER GET IT, PADS AND KEYS PLAY IT. -- = NONE (THE PRESET PLAYS). IT IS THE ONE "
+                              "CHOSEN ON THE INSTR PAGE. A NAME SUCH AS PULSE BASS ONLY DESCRIBES THE SOUND. CURSOR IN DIGI: THE DIGI SOUND."),
     17: ("=== / CLR / UNDO", "=== PUTS A NOTE OFF INTO THE CURSOR CELL AND MOVES ON. CLR EMPTIES THE CELL. "
                              "UNDO TAKES BACK THE LAST CHANGES IN THE TABLE, ONE BY ONE (GREY: NOTHING LEFT). "
                              "CLR TAPPED TWICE ASKS TO CLEAR THE WHOLE PATTERN OR SONG."),
@@ -84,12 +84,12 @@ TOPICS = {
                                "IS 4 BARS. TURN IT WITH A Q-LINK (TAP THE LEFT TOOLBAR FIRST)."),
     19: ("STEP", "HOW MANY ROWS THE CURSOR MOVES ON AFTER A NOTE OR === IS ENTERED (0-8). ONLY FOR ENTERING "
                 "NOTES, NOT FOR PLAYING. TURN IT WITH A Q-LINK (TAP THE LEFT TOOLBAR FIRST)."),
-    20: ("PATTERN FILE", "PICK A FILE WITH THE ARROWS. FILES ARE IN A FOLDER 'WAVECHIP64 PATTERNS' AT THE "
+    20: ("PATTERN FILE", "TAP FOR THE LIST OF YOUR FILES, THE DATA WHEEL STEPS THROUGH IT, + OPENS A FOLDER. FILES ARE IN 'WAVECHIP64 PATTERNS' AT THE "
                          "TOP OF A DRIVE OR USB STICK. A SONG FILE HOLDS ALL PATTERNS, THE ORDER AND THE "
                          "INSTRUMENTS."),
     21: ("LOAD / SAVE / DEL", "LOAD: A SONG FILE REPLACES THE WHOLE SONG. A PATTERN FILE ASKS IF A SONG IS THERE: "
                         "NEW CLEARS IT, INSERT FILLS THE PATTERN SHOWN. SAVE WRITES A NEW FILE, IT NEVER OVERWRITES. "
-                        "DEL DELETES THE FILE AFTER A QUESTION: ONLY YOUR OWN, IT IS GREY FOR THE FILES THAT CAME WITH THE PLUGIN. "
+                        "DEL DELETES THE FILE, OR THE FOLDER TAPPED IN THE LIST, AFTER A QUESTION. GREY: CAME WITH THE PLUGIN. "
                         "FRAME: YELLOW BUSY, GREEN LOADED, CYAN SAVED, RED ERROR."),
     22: ("EDIT KNOBS", "NOTE, CELL WAVE, EFFECT AND FX VALUE OF THE CURSOR CELL. TAP A CELL, THEN TURN "
                        "THE KNOBS OR THEIR Q-LINKS."),
@@ -103,7 +103,7 @@ TOPICS[22] = ("BPM - SONG TEMPO", "THE TEMPO THIS SONG WAS MADE FOR. SET IT ON T
                                   "FRAME: GREEN = THE MPC MATCHES, YELLOW = CLOSE (WITHIN 2 BPM), RED = FAR OFF. "
                                   "--- = THE FILE NAMES NO TEMPO. SAVE WRITES THE TEMPO OF THE MPC INTO THE FILE.")
 TOPICS[23] = ("DIGI", "A FOURTH VOICE: 4-BIT SAMPLES, ONE AT A TIME. A CELL IS A NOTE AND THE NUMBER OF A SOUND. TAP A CELL: "
-                      "THE ARROWS AT INSTRUMENT PICK THE SOUND, NOTE SETS THE PITCH, === STOPS IT. EFFECTS: 1, 2, 5. "
+                      "THE FIELD INSTRUMENT PICKS THE SOUND, NOTE SETS THE PITCH, === STOPS IT. EFFECTS: 1, 2, 5. "
                       "YOUR OWN SOUNDS: WAV FILES IN A FOLDER 'WAVECHIP64 DIGIS' ON A DRIVE.")
 # 2.9: the panel is as high as the longest text, for all 23 topics, and the MPC loads all of them when the
 # page opens. The longest texts are shorter now: no topic needs more than MAX_LINES_TEXT lines.
@@ -117,7 +117,7 @@ TOPICS[22] = ("BPM - SONG TEMPO", "THE TEMPO THIS SONG WAS MADE FOR. SET IT ON T
                                   "MATCHES, YELLOW = WITHIN 2 BPM, RED = FAR OFF. --- = NO TEMPO IN THE FILE. SAVE WRITES THE "
                                   "MPC'S TEMPO INTO THE FILE.")
 TOPICS[23] = ("DIGI", "4-BIT SAMPLES, ONE AT A TIME. A CELL IS A NOTE AND A SOUND NUMBER. TAP A CELL: THE "
-                      "INSTRUMENT ARROWS PICK THE SOUND, NOTE THE PITCH, === STOPS IT. EFFECTS 1, 2, 5. OWN SOUNDS: "
+                      "INSTRUMENT FIELD PICKS THE SOUND, NOTE THE PITCH, === STOPS IT. EFFECTS 1, 2, 5. OWN SOUNDS: "
                       "WAV FILES IN 'WAVECHIP64 DIGIS'.")
 MAX_LINES_TEXT = 12
 # "Help Topic" values: topic k = value k - 1 (0 = how help works)
@@ -310,7 +310,8 @@ def files():
             ("ask_panel.png", [ask_panel()]), ("ask_panel3.png", [ask_panel(lines=ASK3_LINES)]),
             ("ask_new.png", [ask_button("NEW")]), ("ask_insert.png", [ask_button("INSERT")]), ("ask_yes.png", [ask_button("YES")]),
             ("ask_no.png", [ask_button("NO")]),
-            ("fask_panel.png", [ask_panel("DELETE THIS FILE?", ("IT CANNOT BE BROUGHT BACK.", "WHAT IS IN THE TRACKER STAYS."))]),   # 2.9
+            ("fask_panel.png", [ask_panel("DELETE THIS FILE?", ("IT CANNOT BE BROUGHT BACK.", "WHAT IS IN THE TRACKER STAYS."))] +   # 2.9
+             [ask_panel("DELETE THE WHOLE FOLDER?", ("ALL ITS SONGS AND PATTERNS ARE LOST.", "THEY CANNOT BE BROUGHT BACK."))] * 2),   # 2.11
             ("ask_delete.png", [ask_button("DELETE")]),
             ("cask_panel.png", [clear_panel()]), ("cask_pat.png", clear_numbers(True)),       # 2.9
             ("cask_used.png", clear_numbers(False)), ("ask_pattern.png", [ask_button("PATTERN", CASK_BTN_W)]),
@@ -374,9 +375,14 @@ def load_ask_entries(index):
 
 
 def file_del_entries(index):
-    """2.9: "DELETE THIS FILE?" on "File Del Ask" (0 Off, 1 Ask, 2 Yes): DELETE and NO."""
-    return ask_entries(index, "File Del Ask", "fask_panel.png", "File Char", "FDel ", buttons=(
+    """2.9: "DELETE THIS FILE?" on "File Del Ask" (0 Off, 1 Ask, 2 Yes): DELETE and NO. 2.11.1: "Dir Del Ask" picks
+    the panel for a folder; no second set of letters, the page must stay small (the MPC stopped drawing at 1079)."""
+    out = ask_entries(index, "File Del Ask", "fask_panel.png", "File Char", "FDel ", buttons=(
         ("File Del Yes", "ask_delete.png", 2, ASK_YES), ("File Del No", "ask_no.png", 0, ASK_NO)))
+    bounds = out[0]["bounds"]
+    out[0] = t._strip("FDel Ask Panel", "fask_panel.png", 3, index["Dir Del Ask"], ASK_X, ASK_Y, ASK_W, ASK_H)
+    out[0]["bounds"] = bounds
+    return out
 
 
 def clear_ask_entries(index):

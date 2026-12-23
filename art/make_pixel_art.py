@@ -1575,6 +1575,10 @@ def main():
     import instr_help   # 2.6: HELP mode of the INSTR page
     for name, frames in instr_help.files():
         write_png(os.path.join(OUT, name), frames)
+    import sid_page, sid_help, midi_page   # 2.10: the SID page, the file lists, its HELP
+    write_png(os.path.join(OUT, "bg_sid.png"), [sid_page.background()])
+    for name, frames in sid_page.files() + sid_help.files() + midi_page.files():
+        write_png(os.path.join(OUT, name), frames)
     # 2.3: the MPE page in pixel look (mpe_page.py): replaces the SDK's mpe_*.png
     import mpe_page
     for name, frames in mpe_page.files():

@@ -1,7 +1,7 @@
 {
   "name": "WaveChip64",
   "manufacturer": "Nuxman",
-  "version": "2.9.0",
+  "version": "2.13.1",
   "format": "vst2",
   "kind": "instrument",
   "uid": "NhHe",

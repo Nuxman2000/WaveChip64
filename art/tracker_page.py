@@ -59,8 +59,9 @@ SEG_W = 60
 TOGGLES = {"Tracker": 16, "Track Rec": 228}      # x of the OFF button; ON follows at +SEG_W+4 (2.9: REC .. CLR +76)
 PAGE_X, PAGE_W = [288, 344, 400, 456], 52        # 2.0-2.2: page buttons (since 2.2.1 page = Q-Link only)
 # 2.2.1: the current instrument in their place: arrows and a box ("--", 01..0F)
-CUR_ARROW_X = {1: 300, 2: 468}               # 2.9: REC is one button now
-CUR_BOX = (356, 108)
+# 2.10: INSTRUMENT and PATTERN FILE are fields that open a list: (x, width), the last FIELD_ARROW_W with an arrow
+CUR_BOX = (300, 220)
+FIELD_ARROW_W = 48
 INS_TAP = (52, 42)                                # x offset in the voice, width: tap area of the pink digit
 # 2.2.1: the page buttons stand in a column between the table and the knobs, with arrows above
 # (previous page) and below (next page)
@@ -79,12 +80,11 @@ DIVIDER = (924, 1266, 525)                        # x0, x1, y: a line between th
 # 2.1: pattern files - name of the selected file (MPC text, a Value label on "Pat File") in a box
 # whose frame shows the result (File Msg), arrows (File Step 1 / 2, 2.1.1), LOAD and SAVE
 # (File Action 1 / 2)
-FILE_ARROW_X, FILE_ARROW_W = {1: 800, 2: 1044}, 52   # 52: the width of the other arrows (same picture)
-FILE_ARROW2_W = 44                                # 2.9: the file arrows are narrower (DEL beside SAVE)
-FILE_BOX = (848, 192)
+FILE_ARROW_W = 52                                 # the arrows of INSTR
+FILE_BOX = (800, 288)
 FILE_ACT_X, FILE_ACT_W = {1: 1092, 2: 1152, 3: 1212}, 56   # LOAD, SAVE, 2.9: DEL (own files only)
 DEL_COL, DEL_GREY = (255, 90, 90), (110, 100, 150)
-FILE_MSG_COLS = [(90, 80, 170), (250, 225, 90), (110, 230, 110), (95, 247, 255), (255, 90, 90), (255, 90, 90)]
+FILE_MSG_COLS = [(64, 132, 255), (250, 225, 90), (110, 230, 110), (95, 247, 255), (255, 90, 90), (255, 90, 90)]
 # 2.4 song mode, since 2.4.1 in the title bar left and right of "TRACKER": each value in a box
 # (x, width) with arrows on both sides, and the bars the MPC sequence needs (three digit strips)
 HEAD_BOXES = {"Pattern": (62, 92), "Song": (594, 92), "Pos Pattern": (790, 84)}
@@ -251,24 +251,19 @@ def digi_files():
         if d < 16:
             _txt(c, 2, HEX[d], VAL_COL)
         val.append(c)
-    w = CUR_BOX[1]
-    box = a.Canvas(w, TOOL_H)
-    box.rect(0, 0, w, TOOL_H, DIGI_COL)
-    box.rect(3, 3, w - 6, TOOL_H - 6, SCREEN)
-    a.draw_text(box, DIGI_NUM_AT[0] - 60 - CUR_BOX[0], DIGI_NUM_AT[1] + 1 - TOOL_Y, "DIGI", 2, DIGI_COL)
+    box = field_box(CUR_BOX[1], DIGI_COL)
     glyphs = []
-    for ch in FILE_GLYPHS:
-        c = a.Canvas(DIGI_GLYPH_W, DIGI_GLYPH_H)
+    for ch in FILE_GLYPHS:                       # the number of the digi, where the instrument's number stands
+        c = a.Canvas(18, 21)
         if ch != " ":
-            a.draw_text(c, 1, 1, ch, 2, DIGI_COL)
+            a.draw_text(c, 0, 0, ch, 3, DIGI_COL)
         glyphs.append(c)
-    return [("trk_dnum.png", num), ("trk_dfx.png", fx), ("trk_dval.png", val), ("trk_digibox.png", [a.Canvas(w, TOOL_H), box]),
+    return [("trk_dnum.png", num), ("trk_dfx.png", fx), ("trk_dval.png", val), ("trk_digibox.png", [a.Canvas(CUR_BOX[1], TOOL_H), box]),
             ("trk_digiglyph.png", glyphs), ("trk_tapdigi.png", [tap_area(DIGI_W, ROW_H)]),
             ("trk_tapdnum.png", [tap_area(DIGI_NUM_TAP[1], ROW_H)])]
 
 
-DIGI_NUM_AT = (CUR_BOX[0] + (CUR_BOX[1] - 72) // 2 + 60, TOOL_Y + 7)      # the number after "DIGI"
-DIGI_NAME_AT = (CUR_BOX[0] + (CUR_BOX[1] - 96) // 2, TOOL_Y + 25)
+INS_NUM_AT, INS_NAME_X = (CUR_BOX[0] + 10, TOOL_Y + 14), CUR_BOX[0] + 48   # number, and the name in one or two lines
 
 
 def volume_frames():
@@ -407,18 +402,56 @@ def readout_frames(w, texts):
     return frames
 
 
-def curins_frames():
-    """2.2.1: the current instrument, 36 frames: "--" (none), 1..Z, in the pink of the column."""
+def field_box(w, col):
+    """2.10: a field with a list: frame and arrow part in one colour (the arrow itself is a strip on "List Kind")."""
+    c = a.Canvas(w, TOOL_H)
+    c.rect(0, 0, w, TOOL_H, col)
+    c.rect(3, 3, w - 3 - FIELD_ARROW_W, TOOL_H - 6, SCREEN)
+    return c
+
+
+def field_arrow_frames(kinds):
+    """"List Kind" (0 closed, 1 files, 2 instruments, 3 digis): the arrow points up while this field's list is open."""
     frames = []
-    w = CUR_BOX[1]
-    for i in range(NUM_INS):
-        c = a.Canvas(w, TOOL_H)
-        c.rect(0, 0, w, TOOL_H, INS_COL if i else a.LBLUE)
-        c.rect(3, 3, w - 6, TOOL_H - 6, SCREEN)
-        a.draw_text_centred(c, w // 2, (TOOL_H - 7 * SCALE) // 2, INS_CHARS[i] if i else "--", SCALE,
-                            INS_COL if i else DIM_ON)
+    for k in range(4):
+        c = a.Canvas(FIELD_ARROW_W, TOOL_H)
+        for i in range(18):
+            n = 13 - i * 12 // 17
+            c.rect(FIELD_ARROW_W // 2 - n, TOOL_H // 2 - 9 + (17 - i if k in kinds else i), 2 * n, 1, SCREEN)
         frames.append(c)
     return frames
+
+
+def curins_frames():
+    """The number of the current instrument, 36 frames: "--" (none), 1..Z, in the pink of the column."""
+    frames = []
+    for i in range(NUM_INS):
+        c = a.Canvas(36, 21)
+        a.draw_text(c, 0, 0, INS_CHARS[i] if i else "--", 3, INS_COL if i else DIM_ON)
+        frames.append(c)
+    return frames
+
+
+# 2.10: letters of the fields ("Ui Ch", src/sid_page.inl kLBig ..): every letter in place and shifted
+UI_BIG, UI_SMALL, UI_INS, UI_TIME = (0, 13), (13, 19), (51, 10), (71, 5)      # first number, letters in a line
+UI_STRIPS = {"trk_fbig.png": (3, FX_COL, 9, 0), "trk_fsmall.png": (2, FX_COL, 6, 0), "trk_insname.png": (2, a.WHITE, 0, 10)}
+
+
+def ui_glyph_frames(scale, col, dx, dy):
+    frames = []
+    for on in (0, 1):
+        for ch in FILE_GLYPHS:
+            c = a.Canvas(6 * scale + dx, 7 * scale + dy)
+            if ch != " ":
+                a.draw_text(c, on * dx, on * dy, ch, scale, col)
+            frames.append(c)
+    return frames
+
+
+def ui_letters(index, first, n, image, x, y):
+    scale, _col, dx, dy = UI_STRIPS[image]
+    return [_strip("Ui Ch %d" % (first + k + 1), image, 2 * len(FILE_GLYPHS), index["Ui Ch %d" % (first + k + 1)],
+                   x + k * 6 * scale, y, 6 * scale + dx, 7 * scale + dy) for k in range(n)]
 
 
 def head_frames(param):
@@ -526,15 +559,8 @@ def title_arrow(direction):
 
 
 def filebox_frames():
-    """Box behind the file name, one frame per File Msg (frame colour = result)."""
-    frames = []
-    w = FILE_BOX[1]
-    for col in FILE_MSG_COLS:
-        c = a.Canvas(w, TOOL_H)
-        c.rect(0, 0, w, TOOL_H, col)
-        c.rect(3, 3, w - 6, TOOL_H - 6, SCREEN)
-        frames.append(c)
-    return frames
+    """The field of the file name, one frame per File Msg (its colour = result)."""
+    return [field_box(FILE_BOX[1], col) for col in FILE_MSG_COLS]
 
 
 def arrow_button(direction, on, w=FILE_ARROW_W):
@@ -597,8 +623,9 @@ def files():
     out.append(("trk_filedel_grey.png", [button(FILE_ACT_W, "DEL", False, DEL_GREY)]))
     out.append(("trk_undo.png", [button(SEG_W, "UNDO", False)]))                    # 2.9
     out.append(("trk_undo_grey.png", [button(SEG_W, "UNDO", False, DEL_GREY)]))
-    for step, direction in ((1, -1), (2, 1)):
-        out.append(("trk_farrow%d_off.png" % step, [arrow_button(direction, False, FILE_ARROW2_W)]))
+    out += [(name, ui_glyph_frames(*spec)) for name, spec in UI_STRIPS.items()]          # 2.10
+    out += [("trk_arrowf.png", field_arrow_frames((1,))), ("trk_arrowi.png", field_arrow_frames((2, 3))),
+            ("trk_insbox.png", [field_box(CUR_BOX[1], INS_COL)])]
     for step, direction in ((1, -1), (2, 1)):
         out.append(("trk_arrow%d_on.png" % step, [arrow_button(direction, True)]))
         out.append(("trk_arrow%d_off.png" % step, [arrow_button(direction, False)]))
@@ -641,9 +668,9 @@ def background(mixer=False):
         a.draw_text(b, 10, HEAD_Y - HEAD_BTN_Y, text, 2, col)
         b.rect(10, HEAD_BAR_Y - HEAD_BTN_Y, w - 24, HEAD_BAR_H, (40, 32, 92))
         a.blit(c, b, x + 2, HEAD_BTN_Y)
-    labels = [(TOGGLES["Tracker"], "TRACKER"), (TOGGLES["Track Rec"], "REC"), (CUR_ARROW_X[1], "INSTRUMENT"),
+    labels = [(TOGGLES["Tracker"], "TRACKER"), (TOGGLES["Track Rec"], "REC"), (CUR_BOX[0], "INSTRUMENT"),
               (ACT_X[1], "EDIT"), (SPEED_BOX[0], "R/B"), (STEP_BOX[0], "STEP"),
-              (FILE_ARROW_X[1], "PATTERN FILE")]
+              (FILE_BOX[0], "PATTERN FILE")]
     c.titles = [(PANEL[0] + PANEL[2] // 2, "TRACKER", 0), (EDIT_TITLE_X, "MIXER" if mixer else "EDIT CELL", 1)]
     # 2.1.2: a shorter tray for the knobs (they sit higher, the toolbar runs below them)
     tx, ty, tw, th = (int(v) for v in COL4_RECT.split())
@@ -751,12 +778,14 @@ def entries(index):
             out.append(_button("%s %d" % (p, i), "trk_tapseg.png", "trk_tapseg.png", step, 16, index[p],
                                x + i * (SEG_W + 4), TOOL_Y, SEG_W, TOOL_H))
     # 2.2.1: the current instrument replaces the page buttons (the page stays on its Q-Link)
-    out.append(_strip("Cur Instr", "trk_curins.png", NUM_INS, index["Cur Instr"], CUR_BOX[0], TOOL_Y, CUR_BOX[1], TOOL_H))
+    out.append(_strip("Ins Box", "trk_insbox.png", 1, index["List Kind"], CUR_BOX[0], TOOL_Y, CUR_BOX[1], TOOL_H))   # 2.10
+    out.append(_strip("Cur Instr", "trk_curins.png", NUM_INS, index["Cur Instr"], *INS_NUM_AT, 36, 21))
     out.append(_strip("Digi Box", "trk_digibox.png", 2, index["Digi Box"], CUR_BOX[0], TOOL_Y, CUR_BOX[1], TOOL_H))   # 2.8
-    for k in range(DIGI_CHARS + 1):
-        x, y = DIGI_NUM_AT if k == 0 else (DIGI_NAME_AT[0] + (k - 1) * DIGI_GLYPH_W, DIGI_NAME_AT[1])
-        out.append(_strip("Digi Char %d" % k, "trk_digiglyph.png", len(FILE_GLYPHS), index["Digi Char %d" % k],
-                          x, y, DIGI_GLYPH_W, DIGI_GLYPH_H))
+    out.append(_strip("Digi Char 0", "trk_digiglyph.png", len(FILE_GLYPHS), index["Digi Char 0"], *INS_NUM_AT, 18, 21))
+    out += ui_letters(index, UI_INS[0], UI_INS[1], "trk_insname.png", INS_NAME_X, TOOL_Y + 7)
+    out += ui_letters(index, UI_INS[0] + UI_INS[1], UI_INS[1], "trk_insname.png", INS_NAME_X, TOOL_Y + 27)
+    out.append(_strip("Ins Arrow", "trk_arrowi.png", 4, index["List Kind"], CUR_BOX[0] + CUR_BOX[1] - FIELD_ARROW_W, TOOL_Y,
+                      FIELD_ARROW_W, TOOL_H))
     for k, y in enumerate(VPAGE_Y):                # ... and stand in a column right of the table
         out.append(_button("Page %d" % k, "trk_vpage%d_on.png" % k, "trk_vpage%d_off.png" % k, k, PAGES,
                            index["Trk Page"], VPAGE_X, y, VPAGE_W, VPAGE_H))
@@ -766,7 +795,11 @@ def entries(index):
     # 2.1: pattern files
     fx, fw = FILE_BOX
     out.append(_strip("File Box", "trk_filebox.png", len(FILE_MSG_COLS), index["File Msg"], fx, TOOL_Y, fw, TOOL_H))
-    out += file_name_entries(index, fx, TOOL_Y, fw, TOOL_H, "File Letter")   # 2.4.9 (was MPC text)
+    # 2.10: up to 13 letters big, longer names in two small lines
+    out += ui_letters(index, UI_BIG[0], UI_BIG[1], "trk_fbig.png", fx + 5, TOOL_Y + 14)
+    for line in range(2):
+        out += ui_letters(index, UI_SMALL[0] + line * UI_SMALL[1], UI_SMALL[1], "trk_fsmall.png", fx + 8, TOOL_Y + 7 + 20 * line)
+    out.append(_strip("File Arrow", "trk_arrowf.png", 4, index["List Kind"], fx + fw - FIELD_ARROW_W, TOOL_Y, FIELD_ARROW_W, TOOL_H))
     # ===, CLR, arrows, LOAD, SAVE: see TOGGLE_BUTTONS (added by patch_tui.py, 2.1.3)
     # 2.4: song mode read-outs in the table head
     counts = {"Pattern": SLOTS, "Song": ORDER_MAX + 1, "Pos Pattern": SLOTS + 1}
@@ -792,14 +825,10 @@ TOGGLE_BUTTONS = [
     ("Note Off", "trk_act1_off.png", "Tap NoteOff", ACT_X[1], TOOL_Y, SEG_W, TOOL_H),
     ("Clear", "trk_act2_off.png", "Tap Clear", ACT_X[2], TOOL_Y, SEG_W, TOOL_H),
     ("Rec", "trk_tapseg.png", "Tap Rec", TOGGLES["Track Rec"], TOOL_Y, SEG_W, TOOL_H),          # 2.9
-    ("Prev File", "trk_farrow1_off.png", "Tap Prev", FILE_ARROW_X[1], TOOL_Y, FILE_ARROW2_W, TOOL_H),
-    ("Next File", "trk_farrow2_off.png", "Tap Next", FILE_ARROW_X[2], TOOL_Y, FILE_ARROW2_W, TOOL_H),
     ("Load", "trk_file1_off.png", "Tap Load", FILE_ACT_X[1], TOOL_Y, FILE_ACT_W, TOOL_H),
     ("Save", "trk_file2_off.png", "Tap Save", FILE_ACT_X[2], TOOL_Y, FILE_ACT_W, TOOL_H),
-    # 2.2.1: current instrument back / forward, and the pink digits of the 48 cells (on top of the
+    # 2.2.1: the pink digits of the 48 cells (on top of the
     # cell taps): a tap puts the current instrument into that cell
-    ("Cur Prev", "trk_arrow1_off.png", "Tap Cur Prev", CUR_ARROW_X[1], TOOL_Y, FILE_ARROW_W, TOOL_H),
-    ("Cur Next", "trk_arrow2_off.png", "Tap Cur Next", CUR_ARROW_X[2], TOOL_Y, FILE_ARROW_W, TOOL_H),
     ("Page Up", "trk_vup_off.png", "Tap Page Up", VPAGE_X, VARROW_Y[1], VPAGE_W, VARROW_H),
     ("Page Down", "trk_vdown_off.png", "Tap Page Down", VPAGE_X, VARROW_Y[2], VPAGE_W, VARROW_H),
 ] + [(name, "trk_tarrow%d_off.png" % (1 if d < 0 else 2), param, x, HEAD_BOX_Y, TARROW_W, HEAD_BOX_H)   # 2.4.1

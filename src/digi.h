@@ -41,7 +41,8 @@ namespace trk {
 constexpr int kNumDigis = kNumIns;                // 0 = none, 1..35 shown as 1..9, A..Z
 constexpr int kNumFactoryDigis = 9;               // 1..8 are built in
 constexpr int kDigiRate = 8000;
-constexpr int kDigiMaxLen = 5 * kDigiRate;        // longer sounds are cut
+constexpr int kDigiMaxLen = 120000;               // longer sounds are cut (2.10.4, before: 40000)
+constexpr int kDigiWavLen = 5 * kDigiRate;        // from a WAV file
 constexpr int kDigiNameLen = 16;
 
 struct DigiData
@@ -292,7 +293,7 @@ inline bool makeDigi(const std::string& name, dg::Vec v, double rate, DigiData& 
     while (a < v.size() && std::fabs(v[a]) < 0.02f * mx) ++a;
     const size_t back = (size_t)(0.001 * rate);
     v.erase(v.begin(), v.begin() + (std::ptrdiff_t)(a > back ? a - back : 0));
-    const size_t most = (size_t)((double)kDigiMaxLen / kDigiRate * rate);
+    const size_t most = (size_t)((double)kDigiWavLen / kDigiRate * rate);
     if (v.size() > most) v.resize(most);
     dg::highpass(v, 40.0f, (float)rate);
     v = rate > 6000.0 ? dg::resample(v, rate, rate > kDigiRate ? (double)kDigiRate : rate) : v;

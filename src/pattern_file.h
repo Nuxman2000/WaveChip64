@@ -89,6 +89,7 @@
   #include <dirent.h>
   #include <sys/stat.h>
   #include <sys/types.h>
+  #include <unistd.h>
 // 2.4.7: without this the 32-bit build (MPC One+ ...) uses the old readdir / stat, which fail with
 // EOVERFLOW on drives with large file numbers: the list then shows only the shipped files.
 static_assert(sizeof(off_t) == 8, "define _FILE_OFFSET_BITS 64 before the first include");
@@ -126,8 +127,9 @@ inline std::string insToText(int index, const InsData& d)
                   "instrument %c  adsr %X %X %X %X  filter %s %02X %X %+d  pulse %02X %+d  ring %d  sync %d  speed %d  loop %s  table",
                   insChar(index), d.get(kIA) & 15, d.get(kID) & 15, d.get(kIS) & 15, d.get(kIR) & 15, flt[d.get(kIFilter) & 3],
                   d.get(kICut), d.get(kIRes) & 15, d.sweep(kICutSweep), d.get(kIPw), d.sweep(kIPwSweep),
-                  d.get(kIRing) ? 1 : 0, d.get(kISync) ? 1 : 0, d.get(kISpeed), loopTxt);
+                  d.get(kIRing), d.get(kISync), d.get(kISpeed), loopTxt);
     std::string s = buf;
+    if (d.get(kIStop) > 0) s.insert(s.size() - 5, "stop " + std::to_string(d.get(kIStop)) + "  ");     // before "table"
     for (int st = 0; st < kInsSteps && d.stepWave(st) != 0; ++st)
     {
         const int code = d.stepWave(st);
@@ -401,7 +403,12 @@ inline int parseInstrument(const std::vector<std::string>& w, InsData& d)
         else if (key == "RING" || key == "SYNC" || key == "SPEED")
         {
             const int f = key == "RING" ? kIRing : key == "SYNC" ? kISync : kISpeed;
-            if (i + 1 < w.size() && parseSigned(w[i + 1], f == kISpeed ? 1 : 0, f == kISpeed ? 4 : 1, v)) d.b[f] = (uint8_t)v;
+            if (i + 1 < w.size() && parseSigned(w[i + 1], f == kISpeed ? 1 : 0, f == kISpeed ? 4 : 2, v)) d.b[f] = (uint8_t)v;
+            i += 2;
+        }
+        else if (key == "STOP")         // 2.13.1; older versions pass over it
+        {
+            if (i + 1 < w.size() && parseSigned(w[i + 1], 0, kStopMax, v)) d.b[kIStop] = (uint8_t)v;
             i += 2;
         }
         else if (key == "LOOP")
@@ -650,7 +657,7 @@ inline bool textToInstrument(const std::string& text, InsData& d)
 class FileWorker
 {
 public:
-    static constexpr int kMaxFiles = 64, kNameLen = 32;
+    static constexpr int kMaxFiles = 256, kNameLen = 32;   // 2.10: 256 (was 64)
     static constexpr int kMaxIns = 128;   // 2.6: files of the USER bank
     enum Result { kNone, kLoaded, kLoadFailed, kSaved, kSaveFailed, kInsLoaded, kInsLoadFailed, kInsSaved, kInsSaveFailed, kInsDeleted, kInsDeleteFailed,
                   kFoundSong, kFoundPattern, kDeleted, kDeleteFailed };   // 2.8.2, 2.9
@@ -720,6 +727,18 @@ public:
         req_.store(7, std::memory_order_release);
         return true;
     }
+    // 2.11: all files of the player's own folder whose first entry is `first`, then the folder itself
+    bool requestDeleteFolder(int first)
+    {
+        if (busy_ || !thread_.joinable() || first < 0 || folderOf(first) != first || !ownFile(first)) return false;
+        reqIndex_ = first;
+        std::memcpy(reqName_, folderName(first), kNameLen);
+        reqName_[kNameLen - 1] = 0;
+        reqGen_ = seenGen_;
+        busy_ = true;
+        req_.store(9, std::memory_order_release);
+        return true;
+    }
     // 2.4.9: the same name as plain characters (at most kNameLen - 1 and a 0)
     void nameInto(int value, char* out) const
     {
@@ -736,6 +755,14 @@ public:
         if (l.count <= 0) { std::memcpy(out, "(no sounds yet)", 16); return; }
         std::memcpy(out, l.names[((value % l.count) + l.count) % l.count], kNameLen);
         out[kNameLen - 1] = 0;
+    }
+    // 2.10: the USER sound with exactly this data names the instrument (TRACKER shows names)
+    bool insNameFor(const InsData& d, char* out) const
+    {
+        const InsList& l = insLists_[insActive_.load(std::memory_order_acquire)];
+        for (int i = 0; i < l.count; ++i)
+            if (l.known[i] && std::memcmp(l.data[i].b, d.b, kInsBytes) == 0) { std::memcpy(out, l.names[i], kNameLen); out[kNameLen - 1] = 0; return true; }
+        return false;
     }
     bool requestInsLoad(int value)
     {
@@ -789,6 +816,38 @@ public:
         busy_ = true;
         req_.store(1, std::memory_order_release);
         return true;
+    }
+    // 2.10.1: loads a file that was just written (the SID page): looks for it first, so the list holds it.
+    // After kLoaded, index() is its place in the list (-1: the list is full). *path must stay until poll() answers.
+    bool requestLoadPath(const std::string* path)
+    {
+        if (busy_ || path == nullptr || path->empty() || !thread_.joinable()) return false;
+        reqPath_ = path;
+        reqFresh_ = true;
+        busy_ = true;
+        req_.store(8, std::memory_order_release);
+        return true;
+    }
+    // 2.10, for the list on TRACKER: 0 = a drive's info line, 1 = came with the plugin, 2 = the player's own
+    int kindOf(int value) const
+    {
+        const List& l = lists_[active_.load(std::memory_order_acquire)];
+        if (value < 0 || value >= l.count || l.names[value][0] == '(') return 0;
+        return l.own[value] ? 2 : 1;
+    }
+    // 2.10.1: folders inside a pattern folder. The first entry of the folder that entry `value` is in (-1: in none).
+    int folderOf(int value) const
+    {
+        const List& l = lists_[active_.load(std::memory_order_acquire)];
+        return value >= 0 && value < l.count ? l.first[value] : -1;
+    }
+    const char* folderName(int first) const { return lists_[active_.load(std::memory_order_acquire)].folder[first >= 0 && first < kMaxFiles ? first : 0]; }
+    int folderSize(int first) const
+    {
+        const List& l = lists_[active_.load(std::memory_order_acquire)];
+        int n = 0;
+        for (int i = std::max(0, first); i < l.count && l.first[i] == first; ++i) ++n;
+        return n;
     }
     // 2.8.2: only looks whether the file is a song or one pattern: kFoundSong, kFoundPattern or kLoadFailed
     bool requestPeek(int value)
@@ -869,9 +928,11 @@ public:
     }
 
 private:
-    struct List { int count = 0; char names[kMaxFiles][kNameLen] = {}; bool own[kMaxFiles] = {}; };
-    struct InsList { int count = 0; char names[kMaxIns][kNameLen] = {}; };
-    struct Entry { std::string name, path, folder; };
+    friend class SidWorker;   // 2.10: the same drives and folders (sid_worker.h)
+    struct List { int count = 0; char names[kMaxFiles][kNameLen] = {}; bool own[kMaxFiles] = {};
+                  int16_t first[kMaxFiles] = {}; char folder[kMaxFiles][kNameLen] = {}; };   // folder: at its first entry
+    struct InsList { int count = 0; char names[kMaxIns][kNameLen] = {}; InsData data[kMaxIns]; bool known[kMaxIns] = {}; };
+    struct Entry { std::string name, path, folder, sub; };   // sub: the folder inside the pattern folder `folder`
 
     static bool sameText(const std::string& a, const std::string& b)
     {
@@ -909,6 +970,31 @@ private:
         }
         closedir(d);
 #endif
+    }
+
+    // by name, small = capital, numbers by value ("TETRIS 2" before "TETRIS 10")
+    static int compareNames(const std::string& a, const std::string& b)
+    {
+        size_t i = 0, j = 0;
+        while (i < a.size() && j < b.size())
+        {
+            if (std::isdigit((unsigned char)a[i]) && std::isdigit((unsigned char)b[j]))
+            {
+                while (i + 1 < a.size() && a[i] == '0' && std::isdigit((unsigned char)a[i + 1])) ++i;
+                while (j + 1 < b.size() && b[j] == '0' && std::isdigit((unsigned char)b[j + 1])) ++j;
+                size_t x = i, y = j;
+                while (x < a.size() && std::isdigit((unsigned char)a[x])) ++x;
+                while (y < b.size() && std::isdigit((unsigned char)b[y])) ++y;
+                if (x - i != y - j) return x - i < y - j ? -1 : 1;
+                const int c = a.compare(i, x - i, b, j, y - j);
+                if (c != 0) return c;
+                i = x; j = y;
+                continue;
+            }
+            const int x = std::tolower((unsigned char)a[i++]), y = std::tolower((unsigned char)b[j++]);
+            if (x != y) return x - y;
+        }
+        return a.size() - i == b.size() - j ? 0 : i < a.size() ? 1 : -1;
     }
 
     // 2.4.7: "WaveChip64 Patterns", "wavechip64_patterns" ... : letters and digits only, lower case
@@ -1027,6 +1113,14 @@ private:
                 std::vector<std::string> files;
                 listDir(p, files, false);
                 for (const std::string& f : files) ++(isTxt(f) ? txt : other);
+                std::vector<std::string> subs;
+                listDir(p, subs, true);
+                for (const std::string& s : subs)
+                {
+                    files.clear();
+                    listDir(p + "/" + s, files, false);
+                    for (const std::string& f : files) if (isTxt(f)) ++txt;
+                }
             }
             const std::string n = mpc::detail::baseNameOf(d);   // the MPC's own system areas are no drives
             if (n.compare(0, 4, "acvs") == 0 || (n.compare(0, 4, "az01") == 0 && n.find("-sd") == std::string::npos)) continue;
@@ -1050,24 +1144,33 @@ private:
             listDir(dir, files, false);
             for (const std::string& f : files)
                 if (isTxt(f) && (int)found.size() < kMaxFiles)
-                    found.push_back(Entry{ f.substr(0, f.size() - 4), dir + "/" + f, dir });
+                    found.push_back(Entry{ f.substr(0, f.size() - 4), dir + "/" + f, dir, std::string() });
+            std::vector<std::string> subs;                  // 2.10.1: one level of folders, e.g. one per SID file
+            listDir(dir, subs, true);
+            for (const std::string& s : subs)
+            {
+                files.clear();
+                listDir(dir + "/" + s, files, false);
+                for (const std::string& f : files)
+                    if (isTxt(f) && (int)found.size() < kMaxFiles)
+                        found.push_back(Entry{ f.substr(0, f.size() - 4), dir + "/" + s + "/" + f, dir, s });
+            }
         }
         // 2.4.7: the player's own files first, then the shipped ones, each by name
         const std::string shipped = mpc::contentPath("Patterns");
         std::stable_sort(found.begin(), found.end(), [&shipped](const Entry& a, const Entry& b) {
             if ((a.folder == shipped) != (b.folder == shipped)) return b.folder == shipped;
-            const size_t n = std::min(a.name.size(), b.name.size());
-            for (size_t i = 0; i < n; ++i)
-            {
-                const int x = std::tolower((unsigned char)a.name[i]), y = std::tolower((unsigned char)b.name[i]);
-                if (x != y) return x < y;
-            }
-            return a.name.size() < b.name.size();
+            // a folder stands where its name belongs, its files together behind it
+            if (const int c = compareNames(a.sub.empty() ? a.name : a.sub, b.sub.empty() ? b.name : b.sub)) return c < 0;
+            if (a.sub.empty() != b.sub.empty()) return a.sub.empty();
+            if (a.sub.empty()) return false;
+            if (const int c = (a.folder + "/" + a.sub).compare(b.folder + "/" + b.sub)) return c < 0;   // the same name on two drives
+            return compareNames(a.name, b.name) < 0;
         });
         for (const std::string& t : info)   // 2.4.8: not files; LOAD answers "failed" on them
         {
             if ((int)found.size() >= kMaxFiles) found.pop_back();
-            found.push_back(Entry{ t, "info:" + t, std::string() });
+            found.push_back(Entry{ t, "info:" + t, std::string(), std::string() });
         }
         bool same = found.size() == entries_.size();
         for (size_t i = 0; same && i < found.size(); ++i) same = found[i].path == entries_[i].path;
@@ -1081,7 +1184,7 @@ private:
         }
         int keep = 0;
         for (size_t i = 0; i < found.size(); ++i)
-            if (found[i].path == keepPath) keep = (int)i;
+            if (sameText(found[i].path, keepPath)) keep = (int)i;
         publish(found, keep);
     }
 
@@ -1101,14 +1204,41 @@ private:
             const std::string path = entries_[(size_t)i].path;
             std::string next = i + 1 < n ? entries_[(size_t)i + 1].path : i > 0 ? entries_[(size_t)i - 1].path : std::string();
             if (next.compare(0, 5, "info:") == 0 && i > 0) next = entries_[(size_t)i - 1].path;   // not a drive's line
+            const std::string sub = entries_[(size_t)i].sub.empty() ? std::string() : entries_[(size_t)i].folder + "/" + entries_[(size_t)i].sub;
             ok = std::remove(path.c_str()) == 0;
             if (ok)
             {
+                if (!sub.empty()) removeEmptyDir(sub);   // 2.10.1: the last file takes its folder along
                 rescan(0, next);   // its neighbour becomes the selected one
                 resIndex_ = 0;
                 for (size_t k = 0; k < entries_.size(); ++k)
                     if (entries_[k].path == next) resIndex_ = (int)k;
             }
+        }
+        result_.store(ok ? kDeleted : kDeleteFailed, std::memory_order_release);
+    }
+
+    // 2.11: only the pattern files the list shows are deleted; the folder goes when nothing else is in it
+    void doDeleteFolder()
+    {
+        const int i = reqIndex_, n = (int)entries_.size();
+        bool ok = false;
+        if (reqGen_ == gen_.load(std::memory_order_relaxed) && i >= 0 && i < n && isOwn(entries_[(size_t)i])
+            && !entries_[(size_t)i].sub.empty() && entries_[(size_t)i].sub.substr(0, kNameLen - 1) == reqName_)
+        {
+            const std::string folder = entries_[(size_t)i].folder, sub = entries_[(size_t)i].sub;
+            std::vector<std::string> paths;
+            int end = i;
+            for (; end < n && entries_[(size_t)end].folder == folder && entries_[(size_t)end].sub == sub; ++end) paths.push_back(entries_[(size_t)end].path);
+            std::string next = end < n ? entries_[(size_t)end].path : i > 0 ? entries_[(size_t)i - 1].path : std::string();
+            if (next.compare(0, 5, "info:") == 0 && i > 0) next = entries_[(size_t)i - 1].path;
+            ok = true;
+            for (const std::string& f : paths) if (std::remove(f.c_str()) != 0) ok = false;
+            removeEmptyDir(folder + "/" + sub);
+            rescan(0, next);
+            resIndex_ = 0;
+            for (size_t k = 0; k < entries_.size(); ++k)
+                if (entries_[k].path == next) resIndex_ = (int)k;
         }
         result_.store(ok ? kDeleted : kDeleteFailed, std::memory_order_release);
     }
@@ -1123,6 +1253,10 @@ private:
         {
             std::snprintf(l.names[i], kNameLen, "%s", found[(size_t)i].name.c_str());
             l.own[i] = isOwn(found[(size_t)i]);   // 2.9
+            const Entry& e = found[(size_t)i];    // 2.10.1
+            const bool goesOn = i > 0 && !e.sub.empty() && found[(size_t)i - 1].sub == e.sub && found[(size_t)i - 1].folder == e.folder;
+            l.first[i] = (int16_t)(e.sub.empty() ? -1 : goesOn ? l.first[i - 1] : i);
+            std::snprintf(l.folder[i], kNameLen, "%s", e.sub.c_str());
         }
         active_.store(next, std::memory_order_release);
         movedIndex_.store(selectIndex, std::memory_order_relaxed);
@@ -1170,11 +1304,23 @@ private:
         }
         int keep = 0;
         for (size_t i = 0; i < found.size(); ++i) if (found[i].path == keepPath) keep = (int)i;
-        insEntries_ = found;
+        const InsList& was = insLists_[insActive_.load(std::memory_order_relaxed)];
         const int next = 1 - insActive_.load(std::memory_order_relaxed);
         InsList& l = insLists_[next];
         l.count = (int)found.size();
-        for (int i = 0; i < l.count; ++i) std::snprintf(l.names[i], kNameLen, "%s", found[(size_t)i].name.c_str());
+        for (int i = 0; i < l.count; ++i)
+        {
+            std::snprintf(l.names[i], kNameLen, "%s", found[(size_t)i].name.c_str());
+            size_t k = 0;                                   // 2.10: the sound itself, read once per file
+            while (k < insEntries_.size() && insEntries_[k].path != found[(size_t)i].path) ++k;
+            if (k < insEntries_.size() && found[(size_t)i].path != selectPath) { l.data[i] = was.data[k]; l.known[i] = was.known[k]; continue; }
+            std::string text;
+            InsData d;
+            l.known[i] = readSmallFile(found[(size_t)i].path, text) && textToInstrument(text, d);
+            sanitiseIns(d);
+            l.data[i] = d;
+        }
+        insEntries_ = found;
         insActive_.store(next, std::memory_order_release);
         insMoved_.store(keep, std::memory_order_relaxed);
         insGen_.fetch_add(1, std::memory_order_release);
@@ -1242,8 +1388,18 @@ private:
         const int i = reqIndex_;
         std::string text;
         std::vector<DigiDef> digis;
-        if (i < 0 || i >= (int)entries_.size() || !readSmallFile(entries_[(size_t)i].path, text)
-            || !textToSong(text, song_, resSpeed_, resIsSong_, resIns_, &resInsMask_, &resChip_, &resTempo_, &digis, resMix_, &resHasMix_))
+        bool read;
+        if (reqPath_ != nullptr)   // 2.10.1
+        {
+            const std::string path = *reqPath_;
+            reqPath_ = nullptr;
+            read = readSmallFile(path, text);
+            if (read) rescan(selected_.load(std::memory_order_relaxed), path);
+            resIndex_ = -1;
+            for (size_t k = 0; k < entries_.size(); ++k) if (sameText(entries_[k].path, path)) resIndex_ = (int)k;
+        }
+        else read = i >= 0 && i < (int)entries_.size() && readSmallFile(entries_[(size_t)i].path, text);
+        if (!read || !textToSong(text, song_, resSpeed_, resIsSong_, resIns_, &resInsMask_, &resChip_, &resTempo_, &digis, resMix_, &resHasMix_))
         {
             result_.store(kLoadFailed, std::memory_order_release);
             return;
@@ -1283,6 +1439,14 @@ private:
         return ok;
     }
 
+    static void removeEmptyDir(const std::string& d)   // does nothing to a folder that holds anything
+    {
+#if defined(_WIN32)
+        _rmdir(d.c_str());
+#else
+        rmdir(d.c_str());
+#endif
+    }
     static void makeDir(const std::string& d)
     {
 #if defined(_WIN32)
@@ -1407,6 +1571,8 @@ private:
             else if (r == 5) doInsDelete();
             else if (r == 6) doPeek();
             else if (r == 7) doDelete();   // 2.9
+            else if (r == 8) doLoad();     // 2.10.1: reqPath_
+            else if (r == 9) doDeleteFolder();   // 2.11
             else if ((idleMs += 20) >= 2000)   // a stick plugged in, a file copied on: look again
             {
                 idleMs = 0;
@@ -1436,6 +1602,7 @@ private:
     std::atomic<int> movedIndex_{ 0 }, selected_{ 0 };
     std::atomic<int> req_{ 0 }, result_{ kNone };
     int reqIndex_ = 0, reqSpeed_ = 0, reqChip_ = -1, reqTempo_ = 0;  // written by the audio thread before req_
+    const std::string* reqPath_ = nullptr;            // 2.10
     SongData song_;                                   // written by the worker before result_ (2.4)
     bool resIsSong_ = false, reqFresh_ = false, foundPattern_ = false;
     int resSpeed_ = 0, resIndex_ = 0;

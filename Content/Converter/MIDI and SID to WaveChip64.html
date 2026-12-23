@@ -67,9 +67,9 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
 .src{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 14px;padding:12px 0;border-top:1px solid var(--line)}
 .src:first-of-type{border-top:0}
 .src .nm{font-weight:700}.src .meta{font-size:14px;color:var(--soft)}
-.src .ctl{display:grid;grid-template-columns:repeat(4,minmax(0,auto));gap:6px;grid-column:1/-1}
+.src .ctl{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1}
 .vb{display:flex;gap:4px}
-.vb button{padding:8px 0;width:46px;font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace}
+.vb button{padding:8px 0;width:33px;font-family:ui-monospace,Consolas,Menlo,"Courier New",monospace}
 .vb button[aria-pressed=true]{background:var(--cyan);color:#10203a}
 .vb button.off[aria-pressed=true]{background:var(--soft);color:#1a1240}
 .tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:9px;background:var(--deep);color:var(--yellow);margin-left:6px;vertical-align:2px}
@@ -88,7 +88,7 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
 <div>
   <section class="card">
     <h2 class="midi-only">Tracks → voices</h2>
-    <p class="muted midi-only" style="margin:0 0 6px">Each voice plays one note at a time. Several tracks on one voice take turns.</p>
+    <p class="muted midi-only" style="margin:0 0 6px">Each voice plays one note or one arpeggio at a time. <b>+</b> means: plays where a voice has a gap. <b>–</b> means off.</p>
     <h2 class="sid-only">SID tune</h2>
     <div id="srcs"><p class="muted">No file loaded yet.</p></div>
   </section>
@@ -96,14 +96,15 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
     <h2>Settings</h2>
     <div class="opts">
       <label>Rows per beat (notes on the grid)<select id="rpb"></select></label>
-      <label class="midi-only">For chords<select id="prio"><option value="last">Highest note</option><option value="high">High note holds</option><option value="low">Lowest note</option></select></label>
+      <label class="midi-only">Voices<select id="vox"><option value="3">3 (one track)</option><option value="6">6 (two files, two tracks)</option></select></label>
+      <label class="midi-only">For chords<select id="prio"><option value="arp">Fast arpeggio</option><option value="last">Highest note</option><option value="high">High note holds</option><option value="low">Lowest note</option></select></label>
       <label>From bar<input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
       <label>To bar (empty = end)<input id="to" type="number" min="1" inputmode="numeric"></label>
       <label id="looplab">Loop from position<input id="loop" type="number" min="0" max="63" value="0" inputmode="numeric"></label>
       <label>Chip<select id="chip"><option>6581</option><option>8580</option></select></label>
       <label class="chk wide"><input id="trim" type="checkbox" checked> Skip empty bars at the start</label>
       <label class="chk wide"><input id="offs" type="checkbox" checked> Write a note off (===) where a note ends</label>
-      <label class="chk wide midi-only"><input id="drumfirst" type="checkbox"> Drums interrupt the melody (otherwise only in gaps)</label>
+      <label class="chk wide midi-only"><input id="drumfirst" type="checkbox" checked> Drums play together with the notes of the voice they share (otherwise only in gaps)</label>
       <label class="chk wide midi-only"><input id="ins" type="checkbox" checked> Write the 15 standard instruments into the file</label>
       <label class="chk wide sid-only"><input id="loopauto" type="checkbox" checked> Find the repeat in the tune and set it as the loop</label>
       <label class="wide">File name<input id="name" type="text" maxlength="28" autocomplete="off" spellcheck="false"></label>
@@ -149,12 +150,15 @@ section.card{background:var(--panel);border-radius:10px;padding:18px;margin-bott
     <div class="actions">
       <button id="play" type="button">▶ Listen</button>
       <button id="save" class="go" type="button" disabled>Save file (.txt)</button>
+      <button id="save2" class="go" type="button" hidden>Save file B (.txt)</button>
       <button id="copy" type="button" disabled>Copy text</button>
+      <button id="copy2" type="button" hidden>Copy text B</button>
     </div>
     <div id="note" role="status"></div>
     <ol class="how">
       <li>Put the file into the folder <b>WaveChip64 Patterns</b> at the top level of the stick.</li>
       <li>On the TRACKER page, pick it under PATTERN FILE and tap LOAD.</li>
+      <li id="how6" hidden>6 voices: load WaveChip64 on two MPC tracks, file A on the first, file B on the second. Both tracks play in the same sequence.</li>
       <li>Set the MPC to the BPM shown (the TRACKER page shows it too, its frame turns green when the tempo is right), make the sequence at least as long as shown, check that TRACKER is ON (green) and press PLAY.</li>
     </ol>
     <p class="muted" style="margin:10px 0 0">Listen plays a rough sketch of the first 90 seconds from the chosen position. The real sound comes from WaveChip64 and its instruments.</p>
@@ -186,7 +190,7 @@ const WC = (() => {
       if (id !== 'MTrk') { p = end; t--; continue; }
       const tr = { index: tracks.length, name: '', program: -1 };
       let tick = 0, run = 0;
-      const open = {}; // key ch*128+pitch -> [ {start, vel} ]
+      const prg = new Array(16).fill(-1), rpn = new Array(16).fill(-1), range = new Array(16).fill(2), bends = {}, open = {}; // key ch*128+pitch -> [ {start, vel} ]
       const vlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 127); } while (b & 128 && p < end); return v; };
       while (p < end) {
         tick += vlq();
@@ -200,19 +204,32 @@ const WC = (() => {
           else if (type === 0x2F) { p += l; break; }
           p += l; continue;
         }
-        if (st === 0xF0 || st === 0xF7) { p += vlq(); continue; }
+        if (st === 0xF0 || st === 0xF7) { const l = vlq(); p += l; continue; }
         run = st;
         const hi = st & 0xF0, ch = st & 15;
         const a = d.getUint8(p++);
         const b = (hi === 0xC0 || hi === 0xD0) ? 0 : d.getUint8(p++);
         if (hi === 0x90 && b > 0) {
-          (open[ch * 128 + a] ||= []).push({ start: tick, vel: b });
+          (open[ch * 128 + a] ||= []).push({ start: tick, vel: b, prog: prg[ch] });
         } else if (hi === 0x80 || hi === 0x90) {
           const q = open[ch * 128 + a];
-          if (q && q.length) { const o = q.shift(); notes.push({ track: tr.index, ch, pitch: a, vel: o.vel, start: o.start, end: Math.max(tick, o.start + 1) }); }
-        } else if (hi === 0xC0 && tr.program < 0) tr.program = a;
+          if (q && q.length) { const o = q.shift(); notes.push({ track: tr.index, ch, pitch: a, vel: o.vel, prog: o.prog, start: o.start, end: Math.max(tick, o.start + 1) }); }
+        } else if (hi === 0xE0) (bends[ch] ||= []).push({ tick, v: (((b << 7) | a) - 8192) / 8192 * range[ch] });
+        else if (hi === 0xB0) {
+          if (a === 0 && (b === 127 || b === 126 || b === 120)) (tr.kit ||= {})[ch] = true; else if (a === 101) rpn[ch] = b << 7; else if (a === 100) rpn[ch] = (rpn[ch] & ~127) | b; else if (a === 98 || a === 99) rpn[ch] = -1;
+          else if (a === 6 && rpn[ch] === 0 && b <= 24) range[ch] = b;
+        } else if (hi === 0xC0) { prg[ch] = a; if (tr.program < 0) tr.program = a; }
       }
-      for (const k in open) for (const o of open[k]) notes.push({ track: tr.index, ch: (k / 128) | 0, pitch: k % 128, vel: o.vel, start: o.start, end: tick });
+      for (const k in open) for (const o of open[k]) notes.push({ track: tr.index, ch: (k / 128) | 0, pitch: k % 128, vel: o.vel, prog: o.prog, start: o.start, end: Math.max(o.start + 1, Math.min(tick, o.start + ppq * 4)) });
+      for (const n of notes) if (n.track === tr.index && n.ch !== 9 && !(tr.kit && tr.kit[n.ch]) && bends[n.ch]) {
+        const L = bends[n.ch], at = t => { let lo = 0, up = L.length; while (lo < up) { const m = (lo + up) >> 1; if (L[m].tick <= t) lo = m + 1; else up = m; } return lo ? L[lo - 1].v : 0; };
+        const len = n.end - n.start, first = Math.round(at(n.start + Math.min(len / 2, ppq / 6)));
+        n.raw = n.pitch; n.pitch = Math.max(0, Math.min(127, n.pitch + first));
+        // the bend inside the note, eight values per beat, for slides
+        const path = []; let most = 0;
+        for (let t = 0; t <= len; t += ppq / 8) { const d = t ? at(n.start + t) - first : 0; path.push(d); most = Math.max(most, Math.abs(d)); }
+        if (most >= 0.5) n.path = path;
+      }
       tracks.push(tr);
       p = end;
     }
@@ -230,50 +247,101 @@ const WC = (() => {
   const NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
   const noteName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);
 
+  const GM = 'Grand piano,Bright piano,Electric grand,Honky-tonk,E-piano 1,E-piano 2,Harpsichord,Clavinet,Celesta,Glockenspiel,Music box,Vibraphone,Marimba,Xylophone,Tubular bells,Dulcimer,Drawbar organ,Percussive organ,Rock organ,Church organ,Reed organ,Accordion,Harmonica,Bandoneon,Nylon guitar,Steel guitar,Jazz guitar,Clean guitar,Muted guitar,Overdriven guitar,Distorted guitar,Guitar harmonics,Acoustic bass,Finger bass,Pick bass,Fretless bass,Slap bass 1,Slap bass 2,Synth bass 1,Synth bass 2,Violin,Viola,Cello,Contrabass,Tremolo strings,Pizzicato,Harp,Timpani,Strings 1,Strings 2,Synth strings 1,Synth strings 2,Choir,Voice,Synth voice,Orchestra hit,Trumpet,Trombone,Tuba,Muted trumpet,French horn,Brass,Synth brass 1,Synth brass 2,Soprano sax,Alto sax,Tenor sax,Baritone sax,Oboe,English horn,Bassoon,Clarinet,Piccolo,Flute,Recorder,Pan flute,Bottle,Shakuhachi,Whistle,Ocarina,Square lead,Saw lead,Calliope,Chiff lead,Charang,Voice lead,Fifths lead,Bass lead'.split(',');
+  const progName = p => p < 0 ? '' : GM[p] || (p < 96 ? 'Synth pad' : p < 104 ? 'Synth effect' : p < 112 ? 'World instrument' : p < 120 ? 'Percussion' : 'Sound effect');
+
   function sources(midi) {
     const map = new Map();
     for (const n of midi.notes) {
       const id = n.track + ':' + n.ch;
       let s = map.get(id);
-      if (!s) { s = { id, track: n.track, ch: n.ch, count: 0, lo: 127, hi: 0, sum: 0, poly: 0 }; map.set(id, s); }
-      s.count++; s.lo = Math.min(s.lo, n.pitch); s.hi = Math.max(s.hi, n.pitch); s.sum += n.pitch;
+      if (!s) { s = { id, track: n.track, ch: n.ch, count: 0, lo: 127, hi: 0, sum: 0, poly: 0, notes: [], progs: {} }; map.set(id, s); }
+      s.count++; s.lo = Math.min(s.lo, n.pitch); s.hi = Math.max(s.hi, n.pitch); s.sum += n.pitch; s.notes.push(n);
+      const p = n.prog ?? -1; s.progs[p] = (s.progs[p] || 0) + 1;
     }
     const list = [...map.values()];
-    // how often notes overlap (chords)
+    const end = midi.notes.reduce((m, n) => Math.max(m, n.end), 1), cell = midi.ppq / 4;
+    // how often notes overlap (chords), how much of the song a track plays in
     for (const s of list) {
-      const ns = midi.notes.filter(n => n.track === s.track && n.ch === s.ch);
+      const ns = s.notes;
       let ov = 0;
       for (let i = 1; i < ns.length; i++) if (ns[i].start < ns[i - 1].end - midi.ppq / 16) ov++;
       s.poly = ns.length ? ov / ns.length : 0;
       s.avg = s.sum / s.count;
+      const on = new Set();
+      for (const n of ns) for (let q = Math.floor(n.start / cell); q <= Math.floor((n.end - 1) / cell); q++) on.add(q);
+      s.cover = on.size * cell / end;
+      s.prog = +Object.keys(s.progs).sort((a, b) => s.progs[b] - s.progs[a])[0];
       const tr = midi.tracks[s.track];
       s.name = (tr && tr.name) || ('Track ' + (s.track + 1));
-      s.drums = s.ch === 9 || /drum|perc|schlag|beat|kit/i.test(s.name || '');
+      const kinds = new Set(ns.map(n => n.pitch));
+      s.drums = s.ch === 9 || !!(tr && tr.kit && tr.kit[s.ch]) || (kinds.size > 2 && [36, 38, 42].every(p => kinds.has(p)) && [...kinds].every(p => [35, 36, 37, 38, 39, 40, 42, 44, 46, 49, 51].includes(p))) || /drum|perc|schlag|beat|kit/i.test(s.name || '') && s.prog < 0;
+      s.sound = s.drums ? 'Drums' : progName(s.prog);
     }
+    // names that say nothing (one name for all, or only a number): the sound is the better name
+    const names = list.map(s => s.name);
+    for (const s of list) if (s.sound && (/^\d*$/.test(s.name) || names.filter(n => n === s.name).length > 1)) s.name = s.sound;
+    // tracks that only double another one (same notes, about the same register): they would waste a voice
+    const key = (n, d) => (Math.round(n.start / (midi.ppq / 8)) + d) + ':' + n.pitch % 12;
+    const big = list.filter(s => !s.drums).sort((a, b) => b.count - a.count);
+    big.forEach((s, i) => {
+      for (const t of big.slice(0, i)) {
+        if (t.twin || Math.abs(t.avg - s.avg) > 9) continue;          // a bass under a guitar is no double
+        const has = t.keys ||= new Set(t.notes.map(n => key(n, 0)));
+        if (s.notes.filter(n => has.has(key(n, 0)) || has.has(key(n, -1)) || has.has(key(n, 1))).length >= s.count * 0.8) { s.twin = t.name + ', channel ' + (t.ch + 1); break; }
+      }
+    });
+    for (const s of list) { delete s.notes; delete s.keys; delete s.progs; }
     list.sort((a, b) => a.track - b.track || a.ch - b.ch);
     return list;
   }
 
-  // default assignment: bass (lowest) -> voice 3 with the drums, the two busiest
-  // one-note-at-a-time parts -> voices 1 and 2 (higher one on voice 1)
-  function defaultSettings(srcs) {
+  // the instrument that suits a MIDI sound (6 saw lead, F plain pulse, 5 bass, 9 flute, B ring bell)
+  function insFor(s) {
+    const p = s.prog;
+    if (s.drums) return 'GM';
+    if (p >= 112 && p < 120) return 'C';
+    if (s.avg < 47 || (p >= 32 && p < 40)) return '5';
+    if (p >= 8 && p < 16) return 'B';
+    if (p >= 72 && p < 80) return '9';
+    if ((p >= 29 && p < 31) || (p >= 40 && p < 72) || (p >= 80 && p < 96)) return '6';
+    return 'F';
+  }
+
+  // default assignment for 3 or 6 voices. voice: 0 = off, -1 = plays where a voice has a gap, 1..6
+  function defaultSettings(srcs, nv = 3) {
     const set = {};
-    for (const s of srcs) set[s.id] = { voice: 0, ins: s.drums ? 'GM' : '.', oct: 0 };
-    const mel = srcs.filter(s => !s.drums);
-    const max = Math.max(1, ...mel.map(s => s.count));
-    const big = mel.filter(s => s.count >= max * 0.05);
-    const bass = big.length > 1 ? big.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
-    const rest = big.filter(s => s !== bass).sort((a, b) => (a.poly > 0.3) - (b.poly > 0.3) || b.count - a.count).slice(0, 2)
-      .sort((a, b) => b.avg - a.avg);
-    if (rest[0]) { set[rest[0].id].voice = 1; set[rest[0].id].ins = '6'; }
-    if (rest[1]) { set[rest[1].id].voice = 2; set[rest[1].id].ins = rest[1].poly > 0.3 ? '7' : 'F'; }
-    if (bass) { set[bass.id].voice = 3; set[bass.id].ins = '5'; }
-    if (!bass && !rest.length && mel[0]) { set[mel[0].id].voice = 1; set[mel[0].id].ins = '6'; }
+    for (const s of srcs) set[s.id] = { voice: s.twin ? 0 : -1, ins: insFor(s), oct: 0 };
+    const mel = srcs.filter(s => !s.drums && !s.twin);
+    const put = (s, v) => { set[s.id].voice = v; };
     const dr = srcs.filter(s => s.drums).sort((a, b) => b.count - a.count)[0];
-    if (dr) set[dr.id].voice = !rest[1] ? 2 : 3;
+    const long = mel.filter(s => s.cover >= 0.05);
+    const pool = long.length ? long : mel.slice();
+    const take = f => { let b = null; for (const s of pool) if (b === null || f(s) > f(b)) b = s; if (b) pool.splice(pool.indexOf(b), 1); return b; };
+    const isBass = s => (s.prog >= 32 && s.prog < 40) || s.avg < 50;
+    const bass = pool.length > 1 && pool.some(isBass) ? take(s => (isBass(s) ? 1 : 0) + (s.prog >= 32 && s.prog < 40 ? 1 : 0) + s.cover) : null;
+    // the tune: one note at a time, middle register, a sung or blown sound, plays much
+    const tune = s => Math.sqrt(s.cover) * (s.avg >= 57 ? 1 : 0.5) * (s.poly < 0.2 ? 1 : 0.65) * (/melod|vocal|voice|lead|sing|gesang|right/i.test(s.name) ? 1.6 : 1)
+      * ((s.prog >= 52 && s.prog < 55) || (s.prog >= 64 && s.prog < 80) ? 1.4 : s.prog >= 80 && s.prog < 88 ? 1.15 : 1);
+    const lead = take(tune);
+    if (lead) put(lead, 1);
+    const bv = nv === 3 ? 3 : dr ? 5 : 6;
+    if (bass) put(bass, bv);
+    for (const s of srcs) if (s.drums) put(s, nv === 3 ? 3 : 6);
+    let second = false;                                   // one second voice, then the band
+    for (let v = 2; v < bv; v++) { const s = take(s => s.cover * (s.prog >= 52 && s.prog < 55 ? 1.5 : s.poly > 0.3 ? 1.3 : 1)
+      * ((s.prog >= 48 && s.prog < 52) || (s.prog >= 88 && s.prog < 96) ? 0.6 : 1)                       /* carpets of strings and pads last */
+      * (!second && s.avg >= 57 && s.prog >= 64 && s.prog < 80 ? 2.4 : 1));   /* second voices */ if (s) { put(s, v); if (s.prog >= 64 && s.prog < 80) second = true; } }
     return set;
   }
 
+  // the tempo that lasts longest (a count-in often has one of its own)
+  function mainBpm(midi) {
+    if (!midi.tempos.length) return 120;
+    const end = midi.notes.reduce((m, n) => Math.max(m, n.end), 1), len = {};
+    midi.tempos.forEach((t, i) => { const e = i + 1 < midi.tempos.length ? midi.tempos[i + 1].tick : Math.max(end, t.tick + 1); len[t.us] = (len[t.us] || 0) + (e - t.tick) / midi.ppq; });
+    return 60000000 / +Object.keys(len).sort((a, b) => len[b] - len[a])[0];
+  }
   // GM drums -> shipped instruments (1 kick C-3, 2 snare D-3, 3 closed hat F#3, 4 open hat A#3, C tom, D crash)
   function drumMap(p) {
     if (p === 35 || p === 36) return { note: 48, ins: 1 };
@@ -317,99 +385,290 @@ const WC = (() => {
   }
 
   // ---------- conversion
-  // opts: { drumFirst, offset, rpb, settings, prio:{1,2,3:'last'|'high'|'low'}, noteOffs, trimStart, fromBar, toBar, loop, chip, writeIns, title }
+  // opts: { voices: 3|6, drumFirst, offset, rpb, settings, prio: 'arp'|'last'|'high'|'low', noteOffs, trimStart, fromBar, toBar, loop, chip, writeIns, title }
+  // 1) the notes of every track become events on rows (a chord is one event)  2) every voice plays its tracks one after the other
+  // 3) drums on the bass voice become one instrument with the note: first the hit, then the tone  4) the "+" tracks take over
+  // a silent voice for whole sections
+  // 5) chords become arpeggio instruments. With 6 voices the song is written as two files for two MPC tracks.
   function convert(midi, srcs, o) {
-    const ppq = midi.ppq, rpb = o.rpb, tpr = ppq / rpb;
+    const ppq = midi.ppq, rpb = o.rpb, tpr = ppq / rpb, nv = o.voices === 6 ? 6 : 3, arp = (o.prio || 'arp') === 'arp';
     const sig = midi.sigs[0] || { num: 4, den: 4 };
-    const ticksPerBar = ppq * 4 * sig.num / sig.den;
-    const rowsPerBar = ticksPerBar / tpr;
-    const used = srcs.filter(s => o.settings[s.id] && o.settings[s.id].voice > 0);
-    const usedIds = new Set(used.map(s => s.id));
+    const ticksPerBar = ppq * 4 * sig.num / sig.den, rowsPerBar = ticksPerBar / tpr;
+    const voiceOf = s => { const c = o.settings[s.id]; return !c || c.voice > nv ? 0 : c.voice; };
+    const used = srcs.filter(s => voiceOf(s) !== 0), usedIds = new Set(used.map(s => s.id));
     const notes = midi.notes.filter(n => usedIds.has(n.track + ':' + n.ch));
     const warn = [];
     if (!notes.length) return { error: 'No voice has a track with notes.' };
 
     let startTick = Math.max(0, ((o.fromBar || 1) - 1) * ticksPerBar);
-    if (o.trimStart && (o.fromBar || 1) <= 1) {
-      const first = notes[0].start;
-      startTick = Math.floor(first / ticksPerBar) * ticksPerBar;
-    }
+    if (o.trimStart && (o.fromBar || 1) <= 1) startTick = Math.floor(notes[0].start / ticksPerBar) * ticksPerBar;
     const endTick = o.toBar ? o.toBar * ticksPerBar : Infinity;
 
-    // events per voice
-    const ev = { 1: [], 2: [], 3: [] };
-    let clipped = 0, dropped = 0;
+    // scratches and ghost notes (a fraction of a row) of a track with mostly real notes: as rows they would be a wild run
+    const short = {}, sum = {}, onsets = {}, row = n => (n.end - n.start) / tpr;
+    for (const n of notes) { const id = n.track + ':' + n.ch; sum[id] = (sum[id] || 0) + 1; if (row(n) < 0.2) short[id] = (short[id] || 0) + 1; }
+    const scratch = n => { const id = n.track + ':' + n.ch; return row(n) < 0.2 && short[id] < sum[id] * 0.4; };
+    const fades = p => (p >= 0 && p < 16) || (p >= 24 && p < 29) || (p >= 45 && p < 48);        // piano, bells, plucked strings die away
+
+    // 1) events per track
+    const byId = {}, all = [];
+    let clipped = 0, noDrum = 0, total = 0, scratches = 0;
+    for (const s of used) byId[s.id] = [];
     for (const n of notes) {
       if (n.start < startTick - tpr / 2 || n.start >= endTick) continue;
-      const s = o.settings[n.track + ':' + n.ch];
-      const isDrum = s.ins === 'GM';
-      let note, ins;
-      if (isDrum) {
-        const m = drumMap(n.pitch);
-        if (!m) { dropped++; continue; }
-        note = m.note; ins = m.ins.toString(16).toUpperCase();
-      } else {
-        note = n.pitch + 12 * (s.oct || 0);
-        if (note < 12 || note > 107) { clipped++; while (note < 12) note += 12; while (note > 107) note -= 12; }
-        ins = s.ins;
+      const id = n.track + ':' + n.ch, s = o.settings[id], drum = s.ins === 'GM';
+      if (!drum) {
+        // every start of a note, and whether the rows can play it: no scratch, not in between, not two on one row
+        const at = (n.start - startTick - (o.offset || 0)) / tpr, r = Math.round(at), list = onsets[id] ||= [], l = list[list.length - 1], bad = scratch(n) || Math.abs(at - r) > 0.35;
+        if (l && n.start - l.t <= ppq / 12) l.bad = l.bad && bad; else list.push({ t: n.start, r, bad: bad || !!(l && l.r === r) });
       }
-      const off = o.offset || 0;
-      const sr = Math.round((n.start - startTick - off) / tpr);
-      let er = Math.round((Math.min(n.end, endTick) - startTick - off) / tpr);
+      if (!drum && scratch(n)) { scratches++; continue; }
+      const sr = Math.round((n.start - startTick - (o.offset || 0)) / tpr);
+      let er = Math.round((Math.min(n.end, endTick) - startTick - (o.offset || 0)) / tpr);
       if (er <= sr) er = sr + 1;
       if (sr < 0) continue;
-      ev[s.voice].push({ sr, er, note, ins, drum: isDrum, vel: n.vel });
-    }
-    if (dropped) warn.push(dropped + ' drum hits without a matching instrument (percussion, for example) were left out.');
-    if (clipped) warn.push(clipped + ' notes were outside C-0 to B-7 and were moved by octaves.');
-
-    let total = 0;
-    for (const v of [1, 2, 3]) for (const e of ev[v]) total = Math.max(total, e.er + 1);
-    if (o.toBar) total = Math.min(total, Math.round((o.toBar - (startTick / ticksPerBar)) * rowsPerBar));
-    const nPat = Math.max(1, Math.ceil(total / 64));
-    const rows = nPat * 64;
-    const grid = [1, 2, 3].map(() => new Array(rows).fill(null));
-    let lost = 0;
-
-    for (const v of [1, 2, 3]) {
-      const list = ev[v].sort((a, b) => a.sr - b.sr);
-      const prio = o.prio[v] || 'last';
-      const g = grid[v - 1];
-      let cur = null, i = 0;
-      for (let r = 0; r < rows; r++) {
-        const st = [];
-        while (i < list.length && list[i].sr === r) st.push(list[i++]);
-                const alive = cur && r < cur.er;
-        let pick = null;
-        if (st.length) {
-          const drums = st.filter(e => e.drum), mel = st.filter(e => !e.drum);
-          const melodyBusy = mel.length || (alive && !cur.drum);
-          if (drums.length && (o.drumFirst || !melodyBusy)) pick = drums.sort((a, b) => drumRank(a) - drumRank(b))[0];
-          else if (mel.length) {
-            mel.sort((a, b) => prio === 'low' ? a.note - b.note : b.note - a.note);
-            const c = mel[0];
-            if (prio === 'last' || !alive || cur.drum) pick = c;
-            else if (prio === 'high' && c.note >= cur.note) pick = c;
-            else if (prio === 'low' && c.note <= cur.note) pick = c;
-          }
-          lost += st.length - (pick ? 1 : 0);
+      const list = byId[id];
+      if (drum) {
+        const m = drumMap(n.pitch);
+        if (!m) { noDrum++; continue; }
+        list.push({ sr, er: sr + 1, p: [m.note], ins: m.ins.toString(16).toUpperCase(), drum: true });
+      } else {
+        let p = n.pitch + 12 * (s.oct || 0);
+        if (p < 12 || p > 107) { clipped++; while (p < 12) p += 12; while (p > 107) p -= 12; }
+        const last = list[list.length - 1];
+        const x = { sr, er, p: [p], ins: s.ins, t: n.start, u: n.end, prog: n.prog };
+        if (n.path) x.path = n.path;
+        if (s.ins === 'F' && fades(n.prog)) x.soft = true;
+        if (last && last.sr === sr && last.moved) list[list.length - 1] = x;             // the row belongs to the note that is really there
+        else if (last && last.sr >= sr && (n.start - last.t > ppq / 12 || Math.min(n.end, last.u) - n.start < (Math.min(n.end - n.start, last.u - last.t)) * 0.5)) {
+          // two quick notes on one row are no chord: one of them takes the row beside it
+          const before = list[list.length - 2], raw = (last.t - startTick - (o.offset || 0)) / tpr;
+          if (last.sr === sr && raw < sr && sr > 0 && !(before && before.sr >= sr - 1)) { last.sr = sr - 1; last.er = sr; list.push(x); }
+          else if (last.sr === sr && (n.start - startTick - (o.offset || 0)) / tpr >= sr) { x.sr = sr + 1; x.er = Math.max(er, x.sr + 1); x.moved = true; last.er = Math.min(last.er, x.sr); list.push(x); }
         }
-        if (pick) { g[r] = { note: noteName(pick.note), ins: pick.ins }; cur = pick; }
-        else if (cur && r === cur.er) {
-          if (o.noteOffs && !cur.drum) g[r] = { note: '===', ins: '.' };
-          cur = null;
-        } else if (cur && r > cur.er) cur = null;
+        else if (last && last.sr === sr) { if (!last.p.includes(p)) last.p.push(p); last.er = Math.max(last.er, er); last.path = null; }
+        else list.push(x);
+        all.push({ sr, pc: p % 12 });
       }
+      total = Math.max(total, er + 1);
     }
-    if (lost) warn.push(lost + ' notes at the same time did not fit into the 3 voices and were left out.');
+    for (const id in byId) for (const e of byId[id]) {
+      e.p.sort((a, b) => a - b);
+      if (!arp || e.drum || e.p.length < 2) continue;
+      // semitones side by side are bent or passing notes, no chord: the upper one stays
+      for (let i = e.p.length - 1; i > 0; i--) if (e.p[i] - e.p[i - 1] < 2) e.p.splice(i - 1, 1);
+      // a power chord of a guitar is one note with colour: its root
+      if (e.p.length === 2 && e.prog >= 26 && e.prog < 32) { const d = (e.p[1] - e.p[0]) % 12; e.p = [d === 5 ? e.p[1] : d === 7 || d === 0 ? e.p[0] : e.p[1]]; }
+    }
+    // Fast changes between low notes blur into noise. A track of low chords plays an octave higher.
+    if (arp) for (const s of used) {
+      if (s.poly <= 0.3 || o.settings[s.id].ins === 'GM' || o.settings[s.id].oct) continue;
+      const ch = byId[s.id].filter(e => e.p.length > 1), low = ch.map(e => e.p[0]).sort((a, b) => a - b)[ch.length >> 1];
+      if (ch.length >= byId[s.id].length * 0.3 && low < 60 && s.avg < 62 && s.avg >= 47) for (const e of byId[s.id]) { e.p = e.p.map(p => Math.min(107, p + 12)); }
+    }
+    if (noDrum) warn.push(noDrum + ' drum hits without a matching instrument (percussion, for example) were left out.');
+    if (scratches) warn.push(scratches + ' very short notes (scratches) were left out.');
+    if (clipped) warn.push(clipped + ' notes were outside C-0 to B-7 and were moved by octaves.');
+    if (o.toBar) total = Math.min(total, Math.round((o.toBar - startTick / ticksPerBar) * rowsPerBar));
+    const nPat = Math.max(1, Math.ceil(total / 64)), rows = nPat * 64;
 
-    const out = assemble(grid, nPat, { rpb, loop: o.loop, chip: o.chip, title: o.title, insLines: o.writeIns ? SHIPPED : null,
-      insComment: 'the 15 shipped ones of WaveChip64', bpm: midi.tempos.length ? 60000000 / midi.tempos[0].us : 120, source: 'MIDI' });
-    if (new Set(midi.tempos.map(t => Math.round(60000000 / t.us))).size > 1) warn.push('The MIDI file changes tempo. The tracker follows the MPC tempo, so set the changes there.');
+    // 2) what every voice plays. A voice without a track takes notes out of the chords of another one.
+    const lanes = Array.from({ length: nv }, () => ({ mel: [], drums: [] }));
+    const splits = [];
+    for (const s of used) {
+      const v = voiceOf(s);
+      if (v < 1) continue;
+      if (o.settings[s.id].ins === 'GM') lanes[v - 1].drums.push(...byId[s.id]);
+      else { lanes[v - 1].mel.push(...byId[s.id]); if (arp && s.poly > 0.3) splits.push({ s, lane: lanes[v - 1], list: byId[s.id], big: 0 }); }
+    }
+    if (arp) for (let v = 0; v < nv; v++) {
+      if (lanes[v].mel.length || lanes[v].drums.length) continue;
+      for (const x of splits) x.big = x.list.reduce((a, e) => a + e.p.length - 1, 0);
+      const x = splits.sort((a, b) => b.big - a.big)[0];
+      if (!x || x.big < 8) break;
+      // the tune (or, in a bass, the lowest note) stays, the rest of the chord moves to the free voice
+      const rest = [];
+      for (const e of x.list) if (e.p.length > 1) rest.push({ sr: e.sr, er: e.er, ins: e.ins, p: x.s.avg < 50 ? e.p.splice(1) : e.p.splice(0, e.p.length - 1) });
+      lanes[v].mel = rest;
+      splits.push({ s: x.s, lane: lanes[v], list: rest, big: 0 });
+      warn.push(`Voice ${v + 1} had no track: it plays the other chord notes of "${x.s.name}"${x.s.sound && x.s.sound !== x.s.name ? ' (' + x.s.sound + ')' : ''}.`);
+    }
+    // what is still a chord that deep would only be mud as an arpeggio: the lowest note
+    if (arp) for (const id in byId) for (const e of byId[id]) if (!e.drum && e.p.length > 1 && e.p[0] < 45) e.p = [e.p[0]];
+    if (arp) for (const l of lanes) for (const e of l.mel) if (e.p.length > 1 && e.p[0] < 45) e.p = [e.p[0]];
+    const top = e => e.p[e.p.length - 1];
+    // one event at a time: [{sr, er, p, ins}], cut where the next one starts
+    const line = list => {
+      const out = [], by = list.slice().sort((a, b) => a.sr - b.sr || top(b) - top(a));
+      let cur = null;
+      for (const e0 of by) {
+        const alive = cur && e0.sr < cur.er;
+        const e = { ...e0, p: arp ? e0.p : [o.prio === 'low' ? e0.p[0] : top(e0)] };
+        if (cur && e.sr === cur.sr && !(o.prio === 'low' && e.p[0] < cur.p[0])) continue;
+        if (alive && o.prio === 'high' && top(e) < top(cur)) continue;
+        if (alive && o.prio === 'low' && e.p[0] > cur.p[0]) continue;
+        if (cur && e.sr === cur.sr) out.pop(); else if (alive) cur.er = e.sr;
+        if (e.sr >= rows) break;
+        out.push(cur = e);
+      }
+      return out;
+    };
+    const segs = lanes.map(l => line(l.mel));
+
+    // 3) drums. On a sounding note: note and hit become one instrument, so nothing moves and nothing is lost
+    const kind = d => '1C'.includes(d.ins) ? 'K' : '2D'.includes(d.ins) ? 'S' : 'H';
+    lanes.forEach((l, v) => {
+      const hits = new Map();
+      // several hits on one row: the snare is heard above the kick, a crash gets the kick (or snare) in front of it
+      const rank = d => ({ '2': 0, '1': 1, 'C': 2, 'D': 3, '4': 4, '3': 5 }[d.ins] ?? 9);
+      for (const d of l.drums) if (d.sr < rows) {
+        const h = hits.get(d.sr);
+        if (!h) hits.set(d.sr, d);
+        else if ((d.ins === 'D') !== (h.ins === 'D') && '12D'.includes(d.ins) && '12D'.includes(h.ins)) hits.set(d.sr, { ...d, p: [48], ins: 'D', hit: kind(d.ins === 'D' ? h : d), bang: true });
+        else if (!h.bang && rank(d) < rank(h)) hits.set(d.sr, d);
+      }
+      const list = segs[v], out = [];
+      let i = 0;
+      for (const r of [...hits.keys()].sort((a, b) => a - b)) {
+        const d = hits.get(r);
+        while (i < list.length && list[i].er <= r) i++;
+        const e = i < list.length && list[i].sr <= r ? list[i] : null;
+        if (!e) { out.push({ ...d, er: r + 1 }); continue; }
+        if (!o.drumFirst) continue;
+        if (d.bang) d.ins = d.hit === 'K' ? '1' : '2';          // no room for the crash
+        if (e.sr === r) e.hit = kind(d);
+        else if (kind(d) !== 'H') { list.splice(i, 1, { ...e, er: r }, { ...e, sr: r, hit: kind(d), path: null }); i++; }     // a hat does not start a held note again
+      }
+      segs[v] = list.concat(out).sort((a, b) => a.sr - b.sr);
+    });
+
+    // 4) the "+" tracks: a silent voice for a whole section (all of it, or 4 or 2 bars), never single notes in between
+    const busy = segs.map(l => { const b = new Uint8Array(rows + 1); for (const e of l) b.fill(1, e.sr, Math.min(rows, e.er)); return b; });
+    const snd = Array.from({ length: rows }, () => new Set());
+    const hear = e => { if (!e.drum) for (let r = e.sr; r < Math.min(rows, e.er); r++) for (const p of e.p) snd[r].add(p % 12); };
+    for (const l of segs) for (const e of l) hear(e);
+    let filled = 0;
+    const tuneful = s => s.cover * (s.poly < 0.2 ? 2 : 1) * (s.avg >= 57 ? 2 : 1);
+    const plus = used.filter(s => voiceOf(s) === -1 && o.settings[s.id].ins !== 'GM').sort((a, b) => tuneful(b) - tuneful(a));
+    const bar = Math.max(1, Math.round(rowsPerBar)), rest = Math.max(1, rpb >> 1);
+    for (const s of plus) {
+      let home = -1;
+      const place = (list, size) => {
+        if (list.length < 3) return;
+        const a = list[0].sr, b = Math.min(rows, list[list.length - 1].er);
+        // a phrase the rows cannot play is better left out
+        const on = onsets[s.id].filter(q => q.r >= a && q.r < b), rough = on.filter(q => q.bad).length > on.length * 0.2;
+        if (rough && size <= bar * 4) return;
+        if (!rough && list.filter(e => e.p.some(p => !snd[Math.min(rows - 1, e.sr)].has(p % 12))).length >= list.length * 0.5) {
+          for (let k = 0; k < nv; k++) {
+            const v = home >= 0 ? (home + k) % nv : k;
+            if (lanes[v].drums.length) continue;                         // hits would cut into it
+            let free = true;
+            for (let r = Math.max(0, a - rest); r < b && free; r++) if (busy[v][r]) free = false;
+            if (!free) continue;
+            home = v;
+            for (const e of list) { const x = { ...e, er: Math.min(rows, e.er) }; if (x.er <= x.sr) continue; segs[v].push(x); busy[v].fill(1, x.sr, x.er); hear(x); filled++; }
+            return;
+          }
+        }
+        const next = size > bar * 4 ? bar * 4 : bar * 2;
+        if (size <= bar * 2) return;
+        const parts = new Map();
+        for (const e of list) { const k = Math.floor(e.sr / next); if (!parts.has(k)) parts.set(k, []); parts.get(k).push(e); }
+        for (const x of parts.values()) place(x, next);
+      };
+      const all1 = line(byId[s.id]);
+      for (let i = 0; i < all1.length;) { let j = i + 1; while (j < all1.length && all1[j].sr - all1[j - 1].er < bar) j++; place(all1.slice(i, j), Infinity); i = j; }
+    }
+    if (filled) warn.push(filled + ' notes or chords of the "+" tracks play in the gaps of the voices.');
+    for (const l of segs) l.sort((a, b) => a.sr - b.sr);
+
+    // 5) cells, chords as arpeggio instruments (own ones for each file)
+    const parts = [], grid = [], slides = [];
+    let arps = 0, simple = 0;                             // instruments: chords as arpeggios, drum hits with a note
+    for (let f = 0; f < nv / 3; f++) {
+      const mine = segs.slice(f * 3, f * 3 + 3), shapes = new Map(), usedIns = new Set();
+      for (const l of mine) for (const e of l) {
+        if ((!e.drum && e.p.length > 1) || e.hit || e.soft) {
+          let p = e.p.slice();
+          if (new Set(p.map(x => x % 12)).size > 1) p = p.filter((x, i) => p.findIndex(y => y % 12 === x % 12) === i);     // no doubled octaves in a chord
+          while (p.length > 4) p.splice(p.length >> 1, 1);
+          e.base = p[0];
+          e.off = p.map(x => { let d = x - p[0]; while (d > 48) d -= 12; return d; });
+          e.src = e.ins === '.' ? 'F' : e.ins;
+          if (e.hit && e.src !== 'D') e.up = p[0] < 60 ? 36 : 12;
+          e.pace = p.length < 2 || e.hit ? 1 : p[0] >= 58 ? 2 : 3;          // frames per note
+          e.key = (e.soft ? 's' : '') + e.pace + '|' + (e.up || 0) + '|' + e.src + '|' + e.off.join(',') + '|' + (e.hit || '');
+          if (!shapes.has(e.key)) shapes.set(e.key, { key: e.key, src: e.src, off: e.off, hit: e.hit || '', up: e.up || 0, pace: e.pace, soft: !!e.soft, n: 0 });
+          shapes.get(e.key).n += e.hit ? 3 : 1;
+        }
+      }
+      for (const l of mine) for (const e of l) usedIns.add(e.ins);
+      const ids = 'GHIJKLMNOPQRSTUVWXYZ'.split('').concat(o.writeIns ? '123456789ABCDEF'.split('').filter(k => !usedIns.has(k)) : []);
+      const kept = [...shapes.values()].sort((a, b) => b.n - a.n).slice(0, ids.length);
+      kept.forEach((k, i) => { k.id = ids[i]; });
+      const slid = mine.map(() => new Array(rows).fill(0));
+      const cells = mine.map((l, v) => {
+        const g = new Array(rows).fill(null);
+        l.forEach((e, i) => {
+          let note = top(e), ins = e.ins, off = null;
+          if (e.off) {
+            let k = kept.find(x => x.key === e.key), base = e.base;
+            if (!k) {                                       // too many different chords: the kept one that has the most of its notes and no wrong one
+              if (e.off.length > 1) simple++;
+              const pc = new Set(e.p.map(x => x % 12));
+              let best = 1;
+              for (const x of kept) if (x.soft === !!e.soft && x.hit === (e.hit || '') && x.up === (e.up || 0)) for (const b of e.p) if (x.off.every(d => pc.has((b + d) % 12)) && x.off.length + (x.src === e.src ? 0.5 : 0) > best) { best = x.off.length + (x.src === e.src ? 0.5 : 0); k = x; base = b; }
+            }
+            if (k) { note = base + k.up; ins = k.id; off = k.off.length > 1 ? k.off : null; if (off) arps++; }
+          }
+          g[e.sr] = { note: noteName(note), ins, off, src: e.src || e.ins, hit: ins === e.ins ? '' : e.hit, up: ins === e.ins ? 0 : e.up || 0, soft: e.soft };
+          if (e.path && !e.hit && e.p.length === 1) {
+            // slides: 1/32 semitones per 1/50 s, what a row cannot do exactly the next one makes up for
+            const frames = 50 * 60 / mainBpm(midi) / rpb, want = r => e.path[Math.min(e.path.length - 1, Math.round((r - e.sr) * 8 / rpb))];
+            let is = 0, to = 0;
+            for (let r = e.sr; r < Math.min(rows, e.er); r++) {
+              if (Math.abs(want(r + 1) - to) > 0.25) to = want(r + 1);
+              const val = Math.max(-255, Math.min(255, Math.round((to - is) * 32 / frames)));
+              if (val) { slid[v][r] = val; is += val * frames / 32; }
+            }
+          }
+          const next = l[i + 1];
+          if (o.noteOffs && !e.drum && e.er < rows && (!next || next.sr > e.er)) g[e.er] = { note: '===', ins: '.' };
+        });
+        return g;
+      });
+      grid.push(...cells); slides.push(...slid);
+      const sgn = d => (d < 0 ? '-' : '+') + String(Math.abs(d)).padStart(2, '0');
+      const own = kept.map(k => {
+        const line = SHIPPED.find(x => x.startsWith('instrument ' + k.src + ' ')) || SHIPPED[14], wave = line.match(/table (\w{3})/)[1];
+        // the hit first, then the note (or its arpeggio, which loops)
+        const hit = (k.up === 36 ? { K: ['NOI+05', 'TRI-15', 'TRI-23'], S: ['TRI-06', 'NOI+23', 'NOI+18'], H: ['NOI+38'] }
+          : k.up ? { K: ['NOI-06', 'TRI-26', 'TRI-34'], S: ['TRI-17', 'NOI+12', 'NOI+07'], H: ['NOI+27'] }
+          : { K: ['NOI+20', 'TRI+00', 'TRI-09'], S: ['TRI+07', 'NOI+36', 'NOI+32'] })[k.hit] || [];
+        const steps = hit.length && k.off.length > 1 ? k.off.flatMap(d => [d, d]) : k.off;
+        const tone = k.src === 'D' ? ['NOI+40'] : steps.map((d, i) => (i ? '...' : wave) + sgn(d - k.up));
+        let y = line.replace(/^instrument \w/, 'instrument ' + k.id).replace(/speed \d+ {2}loop \w+ {2}table .*$/, `speed ${k.pace}  loop ${hex2(hit.length)}  table ` + hit.concat(tone).join(' '));
+        if (k.soft) y = y.replace(/adsr \w \w \w \w/, 'adsr 0 D 0 7');
+        return k.hit === 'S' || k.hit === 'H' ? y.replace(/filter lp \w\w/, 'filter lp B0') : y;
+      });
+      const taken = new Set(kept.map(k => k.id));
+      const ins = (o.writeIns ? SHIPPED.filter(x => !taken.has(x[11])) : []).concat(own);
+      parts.push(assemble(cells, nPat, { slides: slid, rpb, loop: o.loop, chip: o.chip, title: o.title + (nv === 6 ? ` (${'AB'[f]}, voices ${f * 3 + 1}-${f * 3 + 3})` : ''), insLines: ins.length ? ins : null,
+        insComment: own.length ? own.length + ' chords and drum hits' + (o.writeIns ? ' and the shipped ones' : '') : 'the 15 shipped ones of WaveChip64', bpm: mainBpm(midi), source: 'MIDI' }));
+    }
+    if (arps) warn.push(arps + ' chords play as arpeggios.');
+    if (simple) warn.push(simple + ' rare chords were made simpler, there are not enough free instruments for all.');
+    // how much of the music is there: is the note (in any octave) sounding when it should start?
+    const out = Array.from({ length: rows }, () => new Set());
+    for (const l of segs) for (const e of l) if (!e.drum) for (let r = e.sr; r < Math.min(rows, e.er); r++) for (const p of e.p) out[r].add(p % 12);
+    const inside = all.filter(n => n.sr < rows), ok = inside.filter(n => out[n.sr].has(n.pc)).length;
+    const heard = inside.length ? ok / inside.length : 1;
+    if (new Set(midi.tempos.map(t => Math.round(60000000 / t.us))).size > 1) warn.push('The MIDI file changes tempo, the one that lasts longest is used. The tracker follows the MPC tempo, so set the changes there.');
     if (sig.num / sig.den !== 1 && 64 % rowsPerBar) warn.push(`Time signature ${sig.num}/${sig.den}: a pattern does not end on a bar line. That is fine.`);
-    return Object.assign(out, { warn, grid, rows, sig });
+    const bad = parts.find(p => p.error);
+    return Object.assign({}, parts[0], { warn, grid, rows, sig, heard, parts, slides, patterns: Math.max(...parts.map(p => p.patterns)), error: bad ? bad.error : null });
   }
-
   // grid: [3][rows] cells {note, ins} or null; nPat patterns of 64 rows
   const MAX_PAT = 64;   // WaveChip64 2.5 or later (16 before)
   function assemble(grid, nPat, o) {
@@ -420,8 +679,10 @@ const WC = (() => {
       for (let r = 0; r < 64; r++) {
         const R = k * 64 + r;
         const cells = [0, 1, 2].map(v => grid[v][R]), dg = digis.length ? grid[3][R] : null;
-        if (cells.every(c => !c) && !dg) continue;
-        lines.push(hex2(r) + ' | ' + cells.map(c => c ? c.note + ' ' + c.ins + ' ... . ..' : '--- . ... . ..').join(' | ')
+        const fx = [0, 1, 2].map(v => (o.slides && o.slides[v][R]) || 0);
+        if (cells.every(c => !c) && !dg && fx.every(x => !x)) continue;
+        lines.push(hex2(r) + ' | ' + cells.map((c, v) => (c ? c.note + ' ' + c.ins + ' ...' : '--- . ...')
+          + (c && c.tie ? ' 1 00' : fx[v] ? (fx[v] > 0 ? ' 1 ' : ' 2 ') + hex2(Math.abs(fx[v])) : ' . ..')).join(' | ')
           + (dg ? ' | ' + dg.note + ' ' + dg.ins + ' . ..' : ''));
       }
       chunks.push(lines);
@@ -484,7 +745,7 @@ const WC = (() => {
   ];
   const INS_NAMES = { '.': 'Preset sound', '1': 'Kick', '2': 'Snare', '3': 'Closed hat', '4': 'Open hat', '5': 'Bass', '6': 'Saw lead', '7': 'Major arp', '8': 'Minor arp', '9': 'Flute', 'A': 'Sync lead', 'B': 'Ring bell', 'C': 'Tom', 'D': 'Crash', 'GM': 'Drums (GM)', 'E': 'Sweep bass', 'F': 'Plain pulse' };
 
-  return { assemble, hex2, parseMidi, sources, defaultSettings, suggestGrid, gridFit, convert, noteName, INS_NAMES };
+  return { mainBpm, assemble, hex2, parseMidi, sources, defaultSettings, suggestGrid, gridFit, convert, noteName, INS_NAMES };
 })();
 
 // SID file runner: PSID/RSID header, 6502 CPU, minimal C64 (CIA timers, VIC raster IRQ,
@@ -534,16 +795,475 @@ const SIDEMU = (() => {
                '2626333322224444' + '2626444425255555' + '2626333322224444' + '2525444424244444' +
                '2628335522224466' + '2528446624274477' + '2628335522224466' + '2528446624274477').split('').map(Number);
 
+  // ---- 2.12: SID files that are BASIC programs. Own code, the same as src/sid_basic.h (change both or neither).
+  // step() carries out one statement and returns the cycles it takes; a POKE is written when that time has passed.
+  function makeBasic(peek, ram) {
+    const COST = [236, 40, 1072, 183, 35, 750, 2140, 2011, 42, 383, 10000, 38, 673, 830, 1307, 5, 51, 21, 982, 105, 852, 1637, 225];
+    const wStatement = 0, wChar = 1, wDigit = 2, wVar = 3, wVarStep = 4, wAdd = 5, wMul = 6, wDiv = 7, wCompare = 8, wLogic = 9, wPower = 10, wFunc = 11, wPoke = 12,
+      wNext = 13, wFor = 14, wLineStep = 15, wRead = 16, wSkip = 17, wArray = 18, wLet = 19, wString = 20, wRnd = 21, wPrint = 22;
+    const K = {};
+    ['END', 'FOR', 'NEXT', 'DATA', 'INPUTN', 'INPUT', 'DIM', 'READ', 'LET', 'GOTO', 'RUN', 'IF', 'RESTORE', 'GOSUB', 'RETURN', 'REM', 'STOP', 'ON', 'WAIT', 'LOAD',
+      'SAVE', 'VERIFY', 'DEF', 'POKE', 'PRINTN', 'PRINT', 'CONT', 'LIST', 'CLR', 'CMD', 'SYS', 'OPEN', 'CLOSE', 'GET', 'NEW', 'TAB', 'TO', 'FN', 'SPC', 'THEN', 'NOT', 'STEP',
+      'PLUS', 'MINUS', 'MUL', 'DIV', 'POW', 'AND', 'OR', 'GREATER', 'EQUAL', 'LESS', 'SGN', 'INT', 'ABS', 'USR', 'FRE', 'POS', 'SQR', 'RND', 'LOG', 'EXP', 'COS', 'SIN', 'TAN',
+      'ATN', 'PEEK', 'LEN', 'STRS', 'VAL', 'ASC', 'CHRS', 'LEFTS', 'RIGHTS', 'MIDS', 'GO'].forEach((n, i) => { K[n] = 128 + i; });
+    const base = 0x0801, COLON = 58, QUOTE = 34, COMMA = 44, OPEN = 40, SHUT = 41, DOLLAR = 36, PERCENT = 37, TI = 84 * 256 + 73, ST = 83 * 256 + 84;
+    let vars = [], arrays = [], fns = [], frames = [], now = new Array(COST.length).fill(0);
+    let p = 0, line = -1, data = 0, dataLine = 0, poke = null, sys = -1, depth = 0, on = false, bad = false, seed = 0x2545F491;
+
+    const fail = () => { bad = true; };
+    const raw = a => a >= 0 && a < 65536 ? peek(a) : 0;
+    const word = a => raw(a) | (raw(a + 1) << 8);
+    const cur = () => { while (raw(p) === 32) { p++; now[wChar]++; } return raw(p); };
+    const take = () => { const c = cur(); if (c) { p++; now[wChar]++; } return c; };
+    const eat = c => { if (cur() !== c) return false; take(); return true; };
+    const need = c => { if (!eat(c)) fail(); };
+    const ended = () => { const c = cur(); return c === 0 || c === COLON; };
+    const letter = c => c >= 65 && c <= 90, digit = c => c >= 48 && c <= 57;
+    const nextLine = a => { if (word(a) < 256) { on = false; return; } line = a; p = a + 4; };
+    const skipStatement = () => { let q = false; for (; ; p++) { const c = raw(p); if (!c || (c === COLON && !q)) return; if (c === QUOTE) q = !q; now[wSkip]++; } };
+    const skipLine = () => { while (raw(p)) { p++; now[wSkip]++; } };
+    const number = () => { let n = 0; while (digit(cur()) && n < 64000) n = n * 10 + take() - 48; return n; };
+    const jump = n => {
+      let a = base;
+      if (line >= 0 && n > word(line + 2)) a = word(line);
+      for (let k = 0; k < 20000 && word(a) >= 256; k++) { now[wLineStep]++; const l = word(a + 2); if (l === n) { line = a; p = a + 4; return; } if (l > n) break; a = word(a); }
+      fail();
+    };
+    const name = () => {
+      if (!letter(cur())) { fail(); return 0; }
+      let n = take(), second = 0;
+      while (letter(cur()) || digit(cur())) { const c = take(); if (!second) second = c; }
+      n = n * 256 + second;
+      if (eat(DOLLAR)) n |= 1 << 16; else if (eat(PERCENT)) n |= 1 << 17;
+      return n;
+    };
+    const isStr = n => (n >> 16 & 1) !== 0;
+    // values: a number or a string (one character per byte)
+    const empty = n => isStr(n) ? '' : 0;
+    const variable = n => {                 // { v } so that it can be written
+      now[wVar]++;
+      for (const x of vars) { now[wVarStep]++; if (x.name === n) return x; }
+      const x = { name: n, v: empty(n) };
+      vars.push(x);
+      return x;
+    };
+    const array = n => arrays.find(a => a.name === n);
+    const dim = (n, d) => {
+      let k = 1;
+      for (const x of d) { if (x < 0 || x > 32767 || k > 65536) { fail(); return; } k *= x + 1; }
+      if (k > 65536 || arrays.length > 500) { fail(); return; }
+      arrays.push({ name: n, dim: d, v: Array.from({ length: k }, () => ({ v: empty(n) })) });
+    };
+    const indexes = () => { const d = []; need(OPEN); do { d.push(Math.floor(num())); } while (!bad && eat(COMMA)); need(SHUT); return d; };
+    const place = () => {                   // [where, name]
+      const n = name();
+      if (bad) return [null, n];
+      if (cur() !== OPEN) return [variable(n), n];
+      const d = indexes();
+      if (bad) return [null, n];
+      now[wArray]++;
+      if (!array(n)) dim(n, d.map(() => 10));
+      const a = array(n);
+      if (!a || a.dim.length !== d.length) { fail(); return [null, n]; }
+      let k = 0;
+      for (let i = d.length; i-- > 0;) { if (d[i] < 0 || d[i] > a.dim[i]) { fail(); return [null, n]; } k = k * (a.dim[i] + 1) + d[i]; }
+      return [a.v[k], n];
+    };
+    const store = (to, n, v) => {
+      if (bad || !to) return;
+      if ((typeof v === 'string') !== isStr(n)) { fail(); return; }
+      to.v = n >> 17 & 1 ? Math.floor(v) : v;
+    };
+    const num = () => { const v = expr(0); if (typeof v === 'string') { fail(); return 0; } return v; };
+    const integer = (lo, hi) => { const x = num(); if (!(x > lo - 1 && x < hi + 1)) { fail(); return 0; } return Math.trunc(x); };
+    const cut = s => s.slice(0, 255);
+    const constant = () => {
+      let n = 0, f = 0.1, dot = false;
+      for (; ;) {
+        const c = cur();
+        if (digit(c)) { take(); now[wDigit]++; if (dot) { n += (c - 48) * f; f *= 0.1; } else n = n * 10 + (c - 48); }
+        else if (c === 46 && !dot) { take(); dot = true; }
+        else if (c === 69) {
+          take();
+          let minus = false;
+          if (eat(K.MINUS) || eat(45)) minus = true; else if (!eat(K.PLUS)) eat(43);
+          let e = 0;
+          while (digit(cur()) && e < 100) e = e * 10 + take() - 48;
+          return n * Math.pow(10, minus ? -e : e);
+        }
+        else return n;
+      }
+    };
+    const expr = level => {                 // 0 OR, 1 AND, 2 NOT, 3 compare, 4 + -, 5 * /, 6 sign, 7 power
+      if (bad || depth > 200) { fail(); return 0; }
+      depth++;
+      try { return level === 2 ? not() : level === 6 ? sign() : level === 7 ? power() : pair(level); } finally { depth--; }
+    };
+    const text = v => typeof v === 'string';
+    const not = () => { if (!eat(K.NOT)) return expr(3); now[wLogic]++; const v = expr(2); if (text(v)) { fail(); return 0; } return -Math.floor(v) - 1; };
+    const sign = () => { if (eat(K.MINUS)) { const v = expr(6); if (text(v)) { fail(); return 0; } return -v; } if (eat(K.PLUS)) return expr(6); return expr(7); };
+    const power = () => {
+      let a = atom();
+      while (!bad && eat(K.POW)) { now[wPower]++; const b = cur() === K.MINUS ? expr(6) : atom(); if (text(a) || text(b)) { fail(); break; } a = Math.pow(a, b); if (!isFinite(a)) fail(); }
+      return a;
+    };
+    const pair = level => {
+      let a = expr(level + 1);
+      while (!bad) {
+        const c = cur();
+        if (level <= 1) {
+          if (c !== (level ? K.AND : K.OR)) break;
+          take(); now[wLogic]++;
+          const b = expr(level + 1);
+          if (text(a) || text(b) || Math.abs(a) > 32768 || Math.abs(b) > 32768) { fail(); break; }
+          const x = Math.floor(a), y = Math.floor(b);
+          a = level ? x & y : x | y;
+        } else if (level === 3) {
+          let m = 0;
+          for (let k = cur(); k >= K.GREATER && k <= K.LESS; k = cur()) { m |= k === K.GREATER ? 1 : k === K.EQUAL ? 2 : 4; take(); }
+          if (!m) break;
+          now[wCompare]++;
+          const b = expr(4);
+          if (text(a) !== text(b)) { fail(); break; }
+          a = m & (a > b ? 1 : a === b ? 2 : 4) ? -1 : 0;
+        } else if (level === 4) {
+          if (c !== K.PLUS && c !== K.MINUS) break;
+          take();
+          const b = expr(5);
+          if (text(a) !== text(b) || (text(a) && c === K.MINUS)) { fail(); break; }
+          if (text(a)) { now[wString]++; a = cut(a + b); }
+          else { now[wAdd]++; a = c === K.PLUS ? a + b : a - b; }
+        } else {
+          if (c !== K.MUL && c !== K.DIV) break;
+          take(); now[c === K.MUL ? wMul : wDiv]++;
+          const b = expr(6);
+          if (text(a) || text(b) || (c === K.DIV && b === 0)) { fail(); break; }
+          a = c === K.MUL ? a * b : a / b;
+          if (!isFinite(a)) fail();
+        }
+      }
+      return a;
+    };
+    const atom = () => {
+      const c = cur();
+      if (digit(c) || c === 46) return constant();
+      if (c === QUOTE) {
+        let s = '';
+        p++;
+        while (raw(p) && raw(p) !== QUOTE) { s += String.fromCharCode(raw(p++)); now[wSkip]++; }
+        if (raw(p)) p++;
+        now[wString]++;
+        return cut(s);
+      }
+      if (c === OPEN) { take(); const v = expr(0); need(SHUT); return v; }
+      if (c === 255) { take(); return 3.14159265; }
+      if (letter(c)) {
+        const at = p, chars = now[wChar], n = name();
+        if (cur() !== OPEN) {
+          const two = n & 0xFFFF;
+          if (two === TI) { const t = raw(0xA0) * 65536 + raw(0xA1) * 256 + raw(0xA2); now[wFunc]++; return isStr(n) ? clockText(t) : t; }
+          if (two === ST && !isStr(n)) return 0;
+          return variable(n).v;
+        }
+        p = at; now[wChar] = chars;
+        const [v] = place();
+        return v ? v.v : 0;
+      }
+      if (c === K.FN) { take(); return call(); }
+      if (c < K.SGN || c > K.MIDS) { fail(); return 0; }
+      take(); now[wFunc]++;
+      need(OPEN);
+      const a = expr(0);
+      if (c >= K.LEFTS) {
+        now[wString]++;
+        need(COMMA);
+        const n = integer(0, 255);
+        let m = 255;
+        if (c === K.MIDS && eat(COMMA)) m = integer(0, 255);
+        need(SHUT);
+        if (!text(a)) fail();
+        if (bad) return 0;
+        if (c === K.LEFTS) return a.slice(0, n);
+        if (c === K.RIGHTS) return a.slice(Math.max(0, a.length - n));
+        if (n < 1) { fail(); return 0; }
+        return a.slice(n - 1, n - 1 + m);
+      }
+      need(SHUT);
+      if (c !== K.FRE && c !== K.POS && text(a) !== (c === K.LEN || c === K.VAL || c === K.ASC)) fail();
+      if (bad) return 0;
+      const x = a;
+      switch (c) {
+        case K.SGN: return x > 0 ? 1 : x < 0 ? -1 : 0;
+        case K.INT: return Math.floor(x);
+        case K.ABS: return Math.abs(x);
+        case K.FRE: return 30000;
+        case K.POS: case K.USR: return 0;
+        case K.SQR: now[wPower]++; if (x < 0) fail(); return x < 0 ? 0 : Math.sqrt(x);
+        case K.RND: now[wRnd]++; if (x < 0) seed = (Math.trunc(x * 1000) | 1) >>> 0; seed = (seed ^ (seed << 13)) >>> 0; seed = (seed ^ (seed >>> 17)) >>> 0; seed = (seed ^ (seed << 5)) >>> 0; return seed / 4294967296;
+        case K.LOG: now[wPower]++; if (x <= 0) { fail(); return 0; } return Math.log(x);
+        case K.EXP: now[wPower]++; if (x > 88) { fail(); return 0; } return Math.exp(x);
+        case K.COS: now[wPower]++; return Math.cos(x);
+        case K.SIN: now[wPower]++; return Math.sin(x);
+        case K.TAN: now[wPower]++; return Math.tan(x);
+        case K.ATN: now[wPower]++; return Math.atan(x);
+        case K.PEEK: if (!(x >= 0 && x < 65536)) { fail(); return 0; } return raw(Math.trunc(x));
+        case K.LEN: return x.length;
+        case K.ASC: if (!x) { fail(); return 0; } return x.charCodeAt(0);
+        case K.CHRS: now[wString]++; if (!(x >= 0 && x < 256)) { fail(); return 0; } return String.fromCharCode(Math.trunc(x));
+        case K.STRS: now[wString]++; return numText(x);
+        case K.VAL: now[wString]++; return value(x);
+      }
+      fail(); return 0;
+    };
+    const numText = v => {
+      const s0 = v < 0 ? '-' : ' ';
+      let x = Math.abs(v);
+      if (x >= 1e9 || x !== Math.floor(x)) {
+        x = Math.floor(x * 1e6 + 0.5);
+        const s = String(BigInt(Math.min(x, 9e17))).padStart(7, '0');
+        let r = s.slice(0, -6);
+        const f = s.slice(-6).replace(/0+$/, '');
+        if (r === '0') r = '';
+        return s0 + r + (f ? '.' + f : '');
+      }
+      return s0 + String(x);
+    };
+    const value = s => {
+      let n = 0, f = 0.1, dot = false, minus = false, any = false;
+      for (const ch of s) {
+        if (ch === ' ') continue;
+        if (!any && (ch === '-' || ch === '+')) { minus = ch === '-'; any = true; continue; }
+        any = true;
+        const c = ch.charCodeAt(0);
+        if (digit(c)) { if (dot) { n += (c - 48) * f; f *= 0.1; } else n = n * 10 + (c - 48); }
+        else if (ch === '.' && !dot) dot = true;
+        else break;
+      }
+      return minus ? -n : n;
+    };
+    const clockText = t => { const s = Math.trunc(t / 60); return [Math.trunc(s / 3600) % 24, Math.trunc(s / 60) % 60, s % 60].map(x => String(x).padStart(2, '0')).join(''); };
+    const call = () => {
+      const n = name();
+      need(OPEN);
+      const a = expr(0);
+      need(SHUT);
+      const f = fns.find(x => x.name === n);
+      if (!f || text(a)) fail();
+      if (bad) return 0;
+      const back = p, old = variable(f.arg).v;
+      variable(f.arg).v = a;
+      p = f.at;
+      const r = expr(0);
+      p = back;
+      variable(f.arg).v = old;
+      return r;
+    };
+    const let_ = () => {
+      const at = p, chars = now[wChar], n = name();
+      if (cur() === OPEN) { p = at; now[wChar] = chars; const [to, k] = place(); need(K.EQUAL); if (bad) return; const v = expr(0); now[wLet]++; store(to, k, v); return; }
+      need(K.EQUAL);
+      if (bad) return;
+      const v = expr(0);
+      now[wLet]++;
+      if (bad) return;
+      if ((n & 0xFFFF) === TI) {
+        if (!isStr(n) || !text(v) || v.length !== 6) { fail(); return; }
+        const t = Math.trunc((value(v.slice(0, 2)) * 3600 + value(v.slice(2, 4)) * 60 + value(v.slice(4, 6))) * 60);
+        ram(0xA0, t >> 16 & 255); ram(0xA1, t >> 8 & 255); ram(0xA2, t & 255);
+        return;
+      }
+      store(variable(n), n, v);
+    };
+    const readItem = (a, link) => {
+      let s = '';
+      while (raw(a) === 32) a++;
+      if (raw(a) === QUOTE) { a++; while (raw(a) && raw(a) !== QUOTE) { s += String.fromCharCode(raw(a++)); now[wSkip]++; } if (raw(a)) a++; while (raw(a) === 32) a++; }
+      else while (raw(a) && raw(a) !== COMMA && raw(a) !== COLON) { s += String.fromCharCode(raw(a++)); now[wChar]++; }
+      data = a; dataLine = link;
+      return s;
+    };
+    const item = () => {                    // the next item of the DATA lines, null = none left
+      let a = data, link = dataLine;
+      if (a < base) { a = base + 4; link = base; if (word(base) < 256) return null; }
+      else if (raw(a) === COMMA) return readItem(a + 1, link);
+      for (let guard = 0; guard < 70000; guard++) {
+        let c = raw(a);
+        while (c === 32 || c === COLON) c = raw(++a);
+        if (c === 0) { link = word(link); if (word(link) < 256) return null; a = link + 4; now[wSkip] += 4; continue; }
+        if (c === K.DATA) return readItem(a + 1, link);
+        let q = false;
+        for (; ; a++) { c = raw(a); if (!c || (c === COLON && !q)) break; if (c === QUOTE) q = !q; now[wSkip]++; }
+      }
+      return null;
+    };
+    const read = () => {
+      do {
+        const [to, n] = place();
+        if (bad) return;
+        now[wRead]++;
+        let s = item();
+        if (s === null) { fail(); return; }
+        if (isStr(n)) { store(to, n, cut(s)); continue; }
+        s = [...s].map(ch => { const c = ch.charCodeAt(0); if (digit(c)) now[wDigit]++; return c === K.MINUS ? '-' : c === K.PLUS ? '+' : ch; }).join('');
+        let x = value(s);
+        const e = s.indexOf('E');
+        if (e >= 0) x *= Math.pow(10, value(s.slice(e + 1)));
+        if (/[^0-9 .\-+E]/.test(s)) { fail(); return; }
+        store(to, n, x);
+      } while (!bad && eat(COMMA));
+    };
+    const loopStart = () => {
+      const n = name();
+      need(K.EQUAL);
+      const from = num();
+      need(K.TO);
+      const to = num(), step = eat(K.STEP) ? num() : 1;
+      if (bad || isStr(n)) { fail(); return; }
+      now[wFor]++;
+      variable(n).v = from;
+      for (let i = frames.length; i-- > 0 && frames[i].loop;) if (frames[i].name === n) { frames.length = i; break; }
+      if (frames.length > 40) { fail(); return; }
+      frames.push({ loop: true, name: n, to, step, at: p, line });
+    };
+    const loopNext = () => {
+      do {
+        const n = ended() ? 0 : name();
+        if (bad) return;
+        if (n) variable(n);
+        while (frames.length && frames[frames.length - 1].loop && n && frames[frames.length - 1].name !== n) frames.pop();
+        if (!frames.length || !frames[frames.length - 1].loop) { fail(); return; }
+        const f = frames[frames.length - 1], seen = now[wVar], steps = now[wVarStep];
+        now[wNext]++;
+        const x = variable(f.name);
+        now[wVar] = seen; now[wVarStep] = steps;
+        x.v += f.step;
+        const over = f.step > 0 ? x.v > f.to : f.step < 0 ? x.v < f.to : x.v === f.to;
+        if (!over) { p = f.at; line = f.line; return; }
+        frames.pop();
+      } while (eat(COMMA));
+    };
+    const gosub = (n, back) => { if (frames.length > 60) { fail(); return; } frames.push({ loop: false, name: 0, at: back, line }); jump(n); };
+    const clear = () => { vars = []; arrays = []; fns = []; frames = []; data = base - 1; };
+    const statement = () => {
+      while (raw(p) === 32 || raw(p) === COLON) p++;
+      if (raw(p) === 0) { nextLine(word(line)); return; }
+      const c = cur();
+      if (letter(c)) { let_(); if (!bad && !ended()) fail(); return; }
+      take();
+      switch (c) {
+        case K.LET: let_(); break;
+        case K.END: case K.STOP: case K.NEW: case K.LOAD: case K.CONT: on = false; return;
+        case K.FOR: loopStart(); break;
+        case K.NEXT: loopNext(); break;
+        case K.DATA: skipStatement(); return;
+        case K.REM: skipLine(); return;
+        case K.READ: read(); break;
+        case K.RESTORE: data = base - 1; break;
+        case K.POKE: { const a = integer(0, 65535); need(COMMA); const v = integer(0, 255); now[wPoke]++; if (!bad) poke = [a, v]; break; }
+        case K.GOTO: jump(number()); return;
+        case K.GO: need(K.TO); jump(number()); return;
+        case K.GOSUB: { const n = number(); skipStatement(); gosub(n, p); return; }
+        case K.RETURN: {
+          while (frames.length && frames[frames.length - 1].loop) frames.pop();
+          if (!frames.length) { fail(); return; }
+          const f = frames.pop();
+          p = f.at; line = f.line;
+          return;
+        }
+        case K.IF: {
+          const v = expr(0);
+          if (bad) return;
+          if (cur() !== K.GOTO) need(K.THEN);
+          if (!v) { skipLine(); return; }
+          if (eat(K.GOTO) || digit(cur())) jump(number());
+          return;
+        }
+        case K.ON: {
+          const k = integer(0, 255), what = take();
+          if (what !== K.GOTO && what !== K.GOSUB) { fail(); return; }
+          let hit = -1, i = 0;
+          do { const n = number(); if (++i === k) hit = n; } while (eat(COMMA));
+          if (bad || hit < 0) break;
+          if (what === K.GOTO) jump(hit); else gosub(hit, p);
+          return;
+        }
+        case K.DIM:
+          do { const n = name(); if (cur() === OPEN) { const d = indexes(); if (!bad) { if (array(n)) fail(); else dim(n, d); } } else variable(n); } while (!bad && eat(COMMA));
+          break;
+        case K.DEF: {
+          need(K.FN);
+          const f = { name: name() };
+          need(OPEN); f.arg = name(); need(SHUT); need(K.EQUAL);
+          if (bad) return;
+          f.at = p;
+          fns = fns.filter(x => x.name !== f.name);
+          fns.push(f);
+          skipStatement();
+          return;
+        }
+        case K.WAIT: {
+          const back = p - 1, a = integer(0, 65535);
+          need(COMMA);
+          const m = integer(0, 255), x = eat(COMMA) ? integer(0, 255) : 0;
+          if (!bad && ((raw(a) ^ x) & m) === 0) { p = back; return; }
+          break;
+        }
+        case K.SYS: { const a = integer(0, 65535); if (!bad) sys = a; skipStatement(); return; }
+        case K.GET:                         // nobody presses a key
+          if (cur() === 35) { skipStatement(); return; }
+          do { const [to, n] = place(); if (!bad) store(to, n, empty(n)); } while (!bad && eat(COMMA));
+          break;
+        case K.PRINT: case 63: case K.PRINTN: case K.CMD:
+          while (!ended() && !bad) {
+            const k = cur();
+            if (k === 59 || k === COMMA || k === 35) { take(); continue; }
+            if (k === K.TAB || k === K.SPC) { take(); num(); need(SHUT); continue; }
+            const v = expr(0);
+            now[wPrint] += text(v) ? v.length : 4;
+          }
+          now[wPrint]++;
+          break;
+        case K.RUN: { const to = digit(cur()), n = to ? number() : 0; clear(); line = -1; if (to) jump(n); else nextLine(base); return; }
+        case K.CLR: clear(); break;
+        case K.INPUT: case K.INPUTN: case K.OPEN: case K.CLOSE: case K.SAVE: case K.VERIFY: case K.LIST: skipStatement(); return;
+        default: fail(); return;
+      }
+      if (!bad && !ended()) fail();
+    };
+    return {
+      start() { clear(); line = -1; poke = null; sys = -1; on = true; nextLine(base); },
+      get running() { return on; },
+      takePoke() { const x = poke; poke = null; return x; },
+      takeSys() { const a = sys; sys = -1; return a; },
+      step() {
+        now.fill(0); now[wStatement]++;
+        bad = false; depth = 0;
+        statement();
+        if (bad) on = false;
+        let n = 0;
+        for (let k = 0; k < COST.length; k++) n += now[k] * COST[k];
+        return Math.min(Math.max(n, 50), 2000000);
+      },
+    };
+  }
+
   function makeC64(hdr) {
     const ram = new Uint8Array(65536), kern = new Uint8Array(8192);
     const sid = new Uint8Array(32), vic = new Uint8Array(64);
     let A = 0, X = 0, Y = 0, S = 0xFF, P = 0x24, PC = 0;
     let cycles = 0;
     const TRAP = 1;
-    // ---- KERNAL stubs (only what IRQ/NMI handlers need)
+    // ---- KERNAL stubs (only what tunes ask for). Any other KERNAL routine just returns.
     const kput = (a, bytes) => bytes.forEach((b, i) => { kern[a - 0xE000 + i] = b; });
+    kern.fill(0x60);
     kput(0xFF48, [0x48, 0x8A, 0x48, 0x98, 0x48, 0x6C, 0x14, 0x03]);        // IRQ entry: push A X Y, JMP ($0314)
-    kput(0xEA31, [0x4C, 0x7E, 0xEA]);                                          // JMP $EA7E
+    for (let a = 0xEA34; a < 0xEA7E; a++) kern[a - 0xE000] = 0xEA;              // players jump in anywhere here
+    kput(0xEA31, [0x20, 0xEA, 0xFF]);                                          // the clock, then on to $EA7E
+    kput(0xFFEA, [0x4C, 0x9B, 0xF6]);
+    kput(0xF69B, [0xE6, 0xA2, 0xD0, 0x06, 0xE6, 0xA1, 0xD0, 0x02, 0xE6, 0xA0, 0x60]);   // clock in $A0-$A2 + 1
+    kput(0xFF84, [0x4C, 0xA3, 0xFD]);                                          // IOINIT: the timer interrupt back on
+    kput(0xFDA3, [0xA9, 0x81, 0x8D, 0x0D, 0xDC, 0xA9, 0x11, 0x8D, 0x0E, 0xDC, 0x60]);
+    kput(0xFFE4, [0xA9, 0x00, 0x60]);                                          // GETIN: no key
     kput(0xEA7E, [0xAD, 0x0D, 0xDC, 0x68, 0xA8, 0x68, 0xAA, 0x68, 0x40]);      // ack CIA1, pull Y X A, RTI
     kput(0xFE43, [0x78, 0x6C, 0x18, 0x03]);                                    // NMI: SEI, JMP ($0318)
     kput(0xFE47, [0x48, 0x8A, 0x48, 0x98, 0x48, 0x4C, 0xBC, 0xFE]);            // default NMI handler
@@ -613,6 +1333,20 @@ const SIDEMU = (() => {
     let ticks = [];
     let lastCtrl = [0, 0, 0];
 
+    // 2.12: what voice 3 reads back ($D41B), many tunes make their vibrato with it. Counted from the last change on.
+    let osc = 0, oscAt = 0, noise = 0x1234567;
+    const oscTo = () => { osc = sid[0x12] & 8 ? 0 : (osc + (cycles - oscAt) * (sid[0x0E] | (sid[0x0F] << 8))) % 0x1000000; oscAt = cycles; };
+    const osc3 = () => {
+      oscTo();
+      const w = sid[0x12] >> 4;
+      if (w === 1) return ((osc & 0x800000 ? ~osc : osc) >> 15) & 255;
+      if (w === 2) return osc >> 16;
+      if (w === 4) return (osc >> 12) >= (sid[0x10] | ((sid[0x11] & 15) << 8)) ? 255 : 0;
+      if (w === 0) return 0;
+      noise = (noise ^ (noise << 13)) >>> 0; noise = (noise ^ (noise >>> 17)) >>> 0; noise = (noise ^ (noise << 5)) >>> 0;
+      return noise >>> 24;
+    };
+
     const io = () => (ram[1] & 3) !== 0 && (ram[1] & 4) !== 0;
     const kernalIn = () => (ram[1] & 2) !== 0;
     function rd(a) {
@@ -626,7 +1360,7 @@ const SIDEMU = (() => {
         }
         if (a < 0xD800) {
           const r = a & 0x1F;
-          if (r === 0x1B) return (Math.random() * 256) | 0;
+          if (r === 0x1B) return osc3();
           if (r === 0x1C) return (sid[0x12] & 1) ? 0xC0 : 0;
           return 0;
         }
@@ -652,10 +1386,11 @@ const SIDEMU = (() => {
             if (r < 21) wroteVoice = 1;
             const vo = (r / 7) | 0;
             if (r % 7 === 4 && vo < 3) {
-              if ((v & 1) && !(lastCtrl[vo] & 1)) gateEdge[vo] = 1;
+              if ((v & 1) && !(lastCtrl[vo] & 1)) { gateEdge[vo] = 1; if (firstGate < 0) firstGate = cycles; }
               if ((v & 8) && !(lastCtrl[vo] & 8)) gateEdge[vo] |= 2;  // test bit: hard restart style
               lastCtrl[vo] = v;
             }
+            if (r === 0x0E || r === 0x0F || r === 0x12) oscTo();
             sid[r] = v;
             if (r === 24) digiWrite(v);
           }
@@ -749,6 +1484,30 @@ const SIDEMU = (() => {
     }
 
     let irqDepth = 0, killed = false;
+    // 2.12: a BASIC program. While PC stands at TRAP it is the program's turn; SYS leaves TRAP and comes back.
+    let basicDebt = 0, inSys = false, basicEnd = -1, firstGate = -1;
+    const basic = hdr.rsid && (hdr.flags & 2) ? makeBasic(rd, (a, v) => { ram[a & 0xFFFF] = v; }) : null;
+    if (basic) { ram[43] = 1; ram[44] = 8; ram[197] = ram[203] = 64; ram[145] = 255; ram[56] = 0xA0; }
+    const basicOn = () => !!basic && (basicDebt > 0 || inSys || basic.running);
+    function basicTurn() {
+      if (inSys) { inSys = false; ram[780] = A; ram[781] = X; ram[782] = Y; ram[783] = P; onTick(); }
+      if (basicDebt <= 0) basicDebt = basic.step();
+      const n = Math.min(basicDebt, 500);               // in small steps, so interrupts come on time
+      cycles += n; clock(n);
+      if ((basicDebt -= n) > 0) return;
+      const poke = basic.takePoke();
+      if (poke) { opPC = 1; wr(poke[0], poke[1]); onTick(); }
+      const to = basic.takeSys();
+      // the BASIC and KERNAL ROMs are not here: calls into them just come back
+      if (to >= 0 && (to < 0xA000 || (to >= 0xC000 && to < 0xD000))) {
+        A = ram[780]; X = ram[781]; Y = ram[782]; P = (P & 4) | (ram[783] & ~4 & 255);
+        push((TRAP - 1) >> 8); push((TRAP - 1) & 255);
+        PC = to; inSys = true;
+      }
+      if (!basicOn()) basicEnd = cycles;
+    }
+    // the program is over and has left no interrupt player behind: only a held note can go on
+    const basicDone = () => !!basic && basicEnd >= 0 && ram[0x0314] === 0x31 && ram[0x0315] === 0xEA && ram[0x0318] === 0x47 && ram[0x0319] === 0xFE && cycles > basicEnd + 2000000;
     // INC, ASL and the like write the old value back before the new one. Players use that to acknowledge
     // the raster interrupt (INC $D019); without it the player would be called again and again.
     function rmw(a) { const v = rd(a); if (a === 0xD019 && io()) wr(a, v); return v; }
@@ -837,11 +1596,19 @@ const SIDEMU = (() => {
     // run code until it returns to TRAP (JSR) or the cycle budget is spent
     function call(addr, a, budget, allowIrq) {
       A = a & 255; X = 0; Y = 0;
+      // a PSID tune may lie under the ROMs: its player's place decides what is switched in, as in a real PSID driver
+      if (!allowIrq) ram[1] = addr < 0xA000 ? 0x37 : addr < 0xD000 ? 0x36 : addr < 0xE000 ? 0x34 : 0x35;
       push((TRAP - 1) >> 8); push((TRAP - 1) & 255);
       PC = addr;
+      if (basic) { ram[780] = a; ram[0x0800] = 0; PC = TRAP; basicEnd = -1; basicDebt = 0; inSys = false; basic.start(); }
       const end = cycles + budget;
       while (cycles < end && !killed) {
-        if (PC === TRAP) return true;
+        if (PC === TRAP) {
+          if (!basicOn()) return true;
+          basicTurn();
+          service();
+          continue;
+        }
         const c0 = cycles;
         step();
         clock(cycles - c0);
@@ -859,7 +1626,9 @@ const SIDEMU = (() => {
     function runFor(n, mainLoop) {
       const end = cycles + n;
       while (cycles < end && !killed) {
-        if (PC === TRAP && irqDepth === 0 && !mainLoop) {
+        if (basicDone()) return;
+        if (PC === TRAP && basicOn()) { basicTurn(); service(); continue; }
+        if (PC === TRAP && irqDepth === 0 && (!mainLoop || basic)) {
           // idle: jump ahead to the next event in small steps
           const d = Math.min(LINE, end - cycles);
           cycles += d; clock(d);
@@ -873,10 +1642,22 @@ const SIDEMU = (() => {
       }
     }
 
+    // BASIC programs often get ready for half a minute before the first note: run up to it (at most 3 minutes)
+    function toFirstNote(addr, sub) {
+      call(addr, sub, 5000, true);
+      while (firstGate < 0 && basicOn() && cycles < 180000000 && !killed) runFor(5000, true);
+      if (ticks.length > 1) ticks = ticks.slice(-1);       // only the first note is left
+    }
+
     return {
+      basic: !!basic, toFirstNote,
       ram, load(data, at) { ram.set(data.subarray(0, Math.min(data.length, 65536 - at)), at); },
       call, runFor, service, clock: n => { cycles += n; clock(n); },
       setupRsidTimer() { c1.la = hdr.ntsc ? 0x4295 : 0x4025; c1.ta = c1.la; c1.cra = 1; c1.mask = 1; },
+      // a tune that starts its own interrupts: the timer interrupt runs already, 60 times a second in an RSID file,
+      // once a frame in a PSID file without the speed bit
+      setupTimer(sub) { this.setupRsidTimer(); if (!hdr.rsid && !((hdr.speed >>> Math.min(sub, 31)) & 1)) c1.la = c1.ta = (hdr.ntsc ? 17045 : 19656) - 1; },
+      volWrites: () => nW,
       get cycles() { return cycles; }, get pc() { return PC; }, set pc(v) { PC = v; }, get killed() { return killed; },
       get irqDepth() { return irqDepth; }, setI(on) { P = on ? P | 4 : P & ~4; },
       get ticks() { return ticks; }, onTick, takeTicks() { const t = ticks; ticks = []; return t; }, digiLog,
@@ -899,15 +1680,19 @@ const SIDEMU = (() => {
     let t0 = 0;
     if (!hdr.rsid && hdr.play) {
       // PSID: call init, then play once per frame (or at the CIA rate if the speed bit is set)
+      // The timer runs from the start at 60 Hz, as on the C64: many tunes only write a new time and never start it.
+      const cia = (hdr.speed >>> Math.min(sub - 1, 31)) & 1;
+      if (cia) m.setupRsidTimer();
+      const callPeriod = () => cia && m.ciaRate() >= 256 ? m.ciaRate() + 1 : frame;
       m.setI(true);
       if (!m.call(init, sub - 1, 2e6, false)) info.warn.push('The tune\'s start routine did not return.');
       m.takeTicks();
-      const cia = (hdr.speed >>> Math.min(sub - 1, 31)) & 1;
-      const period = cia && m.ciaRate() ? m.ciaRate() + 1 : frame;
-      info.rate = clk / period;
+      const first = callPeriod();
+      info.rate = clk / first; info.even = true;       // one tick per player call, all calls the same time apart
       t0 = m.cycles;
       while (m.cycles - t0 < total && !m.killed) {
-        const start = m.cycles;
+        const start = m.cycles, period = callPeriod();
+        if (period !== first) info.even = false;
         m.call(hdr.play, 0, period * 4, false);
         m.onTick(true);
         const used = m.cycles - start;
@@ -916,21 +1701,37 @@ const SIDEMU = (() => {
       info.ticks = m.takeTicks().map(k => ({ t: (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
     } else {
       // RSID (or PSID without play address): init sets up its own interrupts
-      if (hdr.rsid) m.setupRsidTimer();
+      m.setupTimer(sub - 1);
       m.setI(false);
-      const back = m.call(init, sub - 1, 4e6, true);
+      const begin = m.cycles;
+      let back = false;
+      if (m.basic) { m.toFirstNote(init, sub - 1); info.basic = true; } else back = m.call(init, sub - 1, 4e6, true);
       t0 = m.cycles;
-      m.takeTicks();
-      m.runFor(total, !back);
-      info.ticks = m.takeTicks().map(k => ({ t: (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
-      if (!back) info.warn.push('The tune runs its own main loop.');
+      // a start routine that never ends plays the music already (4 seconds of it by now)
+      const early = !back || m.volWrites() > 2000 || m.basic;
+      if (!early) m.takeTicks();
+      const used = m.basic ? 0 : early ? t0 - (m.ticks.length ? m.ticks[0].c : begin) : 0;
+      m.runFor(Math.max(total - used, 1), !back);
+      let digiOnly = false;
+      if (!m.ticks.length && m.volWrites() > 2000) { m.onTick(true); m.onTick(true); digiOnly = true; }     // nothing but samples
+      info.digi = m.digiLog();
+      if (early && m.ticks.length) {
+        t0 = digiOnly ? m.cycles : m.ticks[0].c;
+        const x = info.digi.runs.find(x => (x.w1 - x.w0) / (x.c1 - x.c0) * clk >= 1000);
+        if (x) t0 = Math.min(t0, x.c0);
+      }
+      info.ticks = m.takeTicks().map((k, i) => ({ t: digiOnly && !i ? 0 : (k.c - t0) / clk, regs: k.regs, edge: k.edge }));
+      if (m.basic) info.warn.push('A BASIC program: the tempo is a close estimate.');
+      else if (!back) info.warn.push('The tune runs its own main loop.');
       const n = info.ticks.length;
       info.rate = n > 1 ? (n - 1) / (info.ticks[n - 1].t - info.ticks[0].t) : 0;
     }
     if (m.killed) info.warn.push('The player crashed (unknown instruction). The result may be incomplete.');
+    if (!info.ticks.length && hdr.rsid && ((hdr.flags & 2) || init < 0x07E8)) throw new Error('This file is a BASIC program, but it plays no music.');
     if (!info.ticks.length) throw new Error('The player made no sound. This SID file cannot be played here.');
     info.clock = clk;
-    info.digi = m.digiLog(); info.digi.t0 = t0;
+    if (!info.digi) info.digi = m.digiLog();
+    info.digi.t0 = t0;
     return info;
   }
 
@@ -954,13 +1755,14 @@ const SIDCONV = (() => {
     for (let i = 1; i < ticks.length && gaps.length < 4000; i++) gaps.push(ticks[i].t - ticks[i - 1].t);
     gaps.sort((a, b) => a - b);
     let dt = gaps.length ? gaps[gaps.length >> 1] : 0.02;
+    if (dt > 0.03) dt /= Math.max(1, Math.round(dt / (info.ntsc ? 0.01671 : 0.01995)));     // the player writes only now and then
     let multi = false;
-    if (dt >= 0.012) {
+    if (dt >= 0.012 && !info.basic) {
       // one frame per player call: keep the ticks as they are
       // player calls that wrote nothing were not logged: fill them back in so time stays right
       const out = [], pos = [];
       for (let i = 0; i < ticks.length; i++) {
-        if (i) { const k = Math.round((ticks[i].t - ticks[i - 1].t) / dt); for (let j = 1; j < k && j < 50; j++) out.push({ regs: ticks[i - 1].regs, edge: [0, 0, 0] }); }
+        if (i) { const k = Math.round((ticks[i].t - ticks[i - 1].t) / dt); for (let j = 1; j < k && j < 3000; j++) out.push({ regs: ticks[i - 1].regs, edge: [0, 0, 0] }); }
         pos.push(out.length);
         out.push({ regs: ticks[i].regs, edge: ticks[i].edge });
       }
@@ -976,36 +1778,51 @@ const SIDCONV = (() => {
       return { frames: out, dt: mean, multi, at };
     }
     dt = info.ntsc ? 1 / 59.83 : 1 / 50.125; multi = true;
-    const n = Math.ceil((ticks[ticks.length - 1].t + 1e-9) / dt) + 1;
+    // A player called at an even, faster rate: a frame is a whole number of its calls, so every note start
+    // falls on a frame (Defender of the Crown: 8 of its 394 calls a second).
+    const nt = ticks.length, call = nt > 1 ? (ticks[nt - 1].t - ticks[0].t) / (nt - 1) : dt;
+    const per = Math.max(1, Math.round(dt / call)), even = !!info.even && nt > 1;
+    if (even) dt = per * call;
+    const n = even ? Math.ceil(nt / per) : Math.ceil((ticks[nt - 1].t + 1e-9) / dt) + 1;
     const out = new Array(n);
     let k = 0, regs = new Uint8Array(25);
     for (let i = 0; i < n; i++) {
       const end = (i + 0.5) * dt;
       const edge = [0, 0, 0];
-      while (k < ticks.length && ticks[k].t < end) { regs = ticks[k].regs; for (let v = 0; v < 3; v++) edge[v] |= ticks[k].edge[v]; k++; }
+      while (k < nt && (even ? k < (i + 1) * per : ticks[k].t < end)) { regs = ticks[k].regs; for (let v = 0; v < 3; v++) edge[v] |= ticks[k].edge[v]; k++; }
       out[i] = { regs, edge };
     }
     const step = dt;
-    return { frames: out, dt, multi, at: t => t / step };
+    return { frames: out, dt, multi, even, at: t => t / step };
   }
 
   const pitchOf = (freq, clock) => freq ? 69 + 12 * Math.log2(freq * clock / 16777216 / 440) : null;
 
   // 2) notes per voice
-  function notes(fr, clock, multi) {
+  const RING = [6, 24, 48, 72, 114, 168, 204, 240, 300, 750, 1500, 2400, 3000, 9000, 15000, 24000];     // ms
+  function notes(fr, clock, multi, dt, basic) {
     const voices = [[], [], []];
     for (let v = 0; v < 3; v++) {
       const b = v * 7;
-      let cur = null, prevGate = 0;
+      let cur = null, prevGate = 0, mute = 0;
       for (let i = 0; i < fr.length; i++) {
         const r = fr[i].regs, ctrl = r[b + 4], gate = ctrl & 1;
-        const rising = multi ? (gate && !prevGate) : ((fr[i].edge[v] & 1) || (gate && !prevGate));
+        let rising = (gate && !prevGate) || ((!multi || gate) && (fr[i].edge[v] & 1));
+        // players without gates (Cauldron, Spy Hunter): silence between the notes, the envelope stays open
+        const wv = waveOf(ctrl), still = !wv || (!(r[b] | r[b + 1]) && wv !== 4);
+        if (!still && mute >= 3 && gate && !rising && cur && cur.end === null) { rising = true; if (i - cur.start > mute) cur.end = i - mute; }
+        mute = still ? mute + 1 : 0;
+        // a BASIC program that never lets go of the key: every new pitch that stays is a note
+        if (basic && !rising && gate && prevGate && i > 0 && i + 2 < fr.length && cur && cur.end === null && wv) {
+          const hz = k => fr[k].regs[b] | (fr[k].regs[b + 1] << 8), f0 = hz(i - 1), f1 = hz(i);
+          if (f0 && f1 && hz(i + 1) === f1 && hz(i + 2) === f1 && Math.abs(12 * Math.log2(f1 / f0)) >= 0.8) { rising = true; cur.end = i; }
+        }
         const p = pitchOf(r[b] | (r[b + 1] << 8), clock);
         if (rising) {
           const same = cur && cur.end === null && i - cur.start < 2;
           if (!same) {
             if (cur && cur.end === null) cur.end = i;
-            cur = { v, start: i, end: null, frames: [] };
+            cur = { v, start: i, end: null, frames: [], pit: [], tuned: 0, slope: 0, cuts: [], rings: true, after: 0 };
             voices[v].push(cur);
           }
         } else if (cur && cur.end === null && !gate) cur.end = i;
@@ -1013,6 +1830,12 @@ const SIDCONV = (() => {
           cur.frames.push({ w: waveOf(ctrl), p, gate, pw: r[b + 2] | ((r[b + 3] & 15) << 8), ad: r[b + 5], sr: r[b + 6],
             ring: (ctrl >> 2) & 1, sync: (ctrl >> 1) & 1,
             filt: (r[23] >> v) & 1, cut: (r[21] & 7) | (r[22] << 3), res: r[23] >> 4, mode: r[24] & 0x70 });
+        // the pitch of every frame of the note, 0 = none or noise (for slides in long notes)
+        // It goes on while the note rings out: many players open the gate for a few frames only.
+        if (cur && (cur.end === null || (cur.rings && wv && i - cur.end < RING[r[b + 6] & 15] / 1000 / dt))) {
+          if (cur.end !== null && !(p !== null && wv !== 4)) cur.rings = false;
+          else cur.pit.push(p !== null && wv && wv !== 4 ? p : 0);
+        }
         prevGate = gate;
       }
       if (cur && cur.end === null) cur.end = fr.length;
@@ -1021,7 +1844,7 @@ const SIDCONV = (() => {
   }
 
   // 3) base note and instrument signature of one note
-  function describe(n) {
+  function describeAt(n) {
     const f = n.frames.filter(x => x.gate || n.frames.indexOf(x) === 0);
     const tonal = f.filter(x => x.w && x.w !== 4 && x.p !== null);
     let base;
@@ -1030,16 +1853,27 @@ const SIDCONV = (() => {
       tonal.slice(0, 32).forEach((x, i) => { const k = Math.round(x.p); const c = cnt.get(k) || { n: 0, first: i }; c.n++; cnt.set(k, c); });
       base = [...cnt.entries()].sort((a, b) => b[1].n - a[1].n || a[1].first - b[1].first)[0][0];
     } else base = 48;                                       // pure noise: drum, play it at C-3
+    let sum = 0, num = 0;
+    for (const x of f) if (x.w && x.w !== 4 && x.p !== null && Math.round(x.p) === base) { sum += x.p; num++; }
+    const tuned = num ? sum / num : base, home = base;       // the player's own tuning: steps count from there
     base = Math.max(12, Math.min(107, base));
     // a short note ends while its sound still changes (drums): the frames after the note end belong to the sound
-    const look = list => list.slice(0, 48).map(x => ({ w: x.w, o: x.p === null ? 0 : Math.max(-48, Math.min(48, Math.round(x.p) - base)) }));
+    const look = list => list.slice(0, 48).map(x => ({ w: x.w, o: x.p === null ? 0 : Math.max(-48, Math.min(48, Math.round(x.p - tuned) + home - base)) }));
     let steps = look(f);
     if (steps.length < 16) {
       const g = table(steps), P = g.loop < 0 ? 1 : g.n - g.loop, seen = Math.ceil(steps.length / g.speed) - (g.n - P);
       if (g.loop < 0 ? seen < 6 : seen < 2 * P) {
         const more = [];
-        for (const x of n.frames.slice(0, 16)) { if (!x.w && more.length >= f.length) { n.quiet = more.length - f.length; break; } more.push(x); }
+        for (let i = 0; i < n.frames.length && i < 48; i++) {
+          if (!n.frames[i].w && more.length >= f.length) {
+            // silent just before the next note: that is how players start notes, not the end of this sound
+            if (n.frames.length - i > 3 || n.frames.length >= 48) n.quiet = more.length - f.length;
+            break;
+          }
+          more.push(n.frames[i]);
+        }
         if (more.length > f.length) steps = look(more);
+        n.after = more.length - f.length;
       }
     }
     const x0 = n.frames[0];
@@ -1066,18 +1900,150 @@ const SIDCONV = (() => {
       }
     }
     n.base = base;
+    n.tuned = tuned - home;
     n.steps = steps;
     n.ad = x0.ad; n.sr = x0.sr; n.ring = x0.ring; n.sync = x0.sync;
     n.pw = x0.pw >> 4;
     const pws = f.slice(0, 12).map(x => x.pw);
     n.pwSweep = pws.length > 2 ? clampS(Math.round((pws[pws.length - 1] - pws[0]) / (pws.length - 1) / 16)) : 0;
     n.filter = x0.filt ? (x0.mode & 0x10 ? 1 : x0.mode & 0x20 ? 2 : x0.mode & 0x40 ? 3 : 0) : 0;
-    n.cut = x0.cut >> 3; n.res = x0.res;
+    n.cut = x0.cut; n.res = x0.res;                          // as in the chip, insLine() turns them into the plugin's
     const cs = f.slice(0, 12).map(x => x.cut);
-    n.cutSweep = n.filter && cs.length > 2 ? clampS(Math.round((cs[cs.length - 1] - cs[0]) / (cs.length - 1) / 8)) : 0;
+    n.cutTo = cs[cs.length - 1]; n.cutN = n.filter && cs.length > 2 ? cs.length - 1 : 0;
     n.key = [n.ad, n.sr, n.ring, n.sync, n.filter, steps.slice(0, 4).map(s => s.w === 4 ? 'N' : s.w + ':' + s.o).join(' ')].join('|');
     return n;
   }
+  const tableCost = (s, t) => {
+    let c = 0;
+    const m = t.steps.length;
+    s.forEach((a, i) => {
+      const k = Math.floor(i / t.speed), b = t.steps[k < m ? k : t.loop < 0 ? m - 1 : t.loop + (k - t.loop) % (m - t.loop)];
+      c += a.w !== b.w ? 3 : Math.min(3, Math.abs(a.o - b.o));
+    });
+    return s.length ? c / s.length : 0;
+  };
+  // A long note whose trill or vibrato climbs or falls all the time (Thrust): the table gets the trill without
+  // the climb, the climb becomes a slide in the pattern. Only if the table then fits a lot better.
+  // row: frames per row, 0 = not known yet
+  function describe(n, dt, row) {
+    n.bend = false; n.cuts = []; n.slope = 0;
+    describeAt(n);
+    n.bendFrames = n.frames; findBend(n, dt, row); delete n.bendFrames;
+    if (n.bend) return n;
+    let num = 0, si = 0, sp = 0, sii = 0, sip = 0;
+    for (let i = 0; i < n.frames.length && i < 48; i++) {
+      const f = n.frames[i];
+      if (!f.gate || f.p === null || !f.w || f.w === 4) continue;
+      num++; si += i; sp += f.p; sii += i * i; sip += i * f.p;
+    }
+    if (num < 40) return n;
+    let slope = (num * sip - si * sp) / (num * sii - si * si);
+    const was = tableCost(n.steps, table(n.steps));
+    if (Math.abs(slope) < 0.03 || was < 0.3) return n;
+    // over the whole note it can be told more exactly, if the climb goes on to its end
+    const len = n.pit.length, W = 26;
+    if (len >= 3 * W) {
+      const m = [];
+      let all = true;
+      for (let k = 0; k < 3; k++) {
+        let a = 0, c = 0;
+        for (let i = 0; i < W; i++) { const x = n.pit[Math.floor(k * (len - W) / 2) + i]; if (x > 0) { a += x; c++; } }
+        all = all && c === W; m.push(c ? a / c : 0);
+      }
+      if (all && Math.abs(m[1] - (m[0] + m[2]) / 2) < 1) slope = (m[2] - m[0]) / (len - W);
+    }
+    const m = Object.assign({}, n, { frames: n.frames.map((x, i) => Object.assign({}, x, { p: x.p === null ? null : x.p - slope * i })) });
+    describeAt(m);
+    if (tableCost(m.steps, table(m.steps)) < was * 0.7) { delete m.frames; Object.assign(n, m); n.slope = slope; }
+    return n;
+  }
+  // The pitch curve of a note as straight lines between rows: knots every s frames, least squares, so a vibrato
+  // averages out. k0: the first knot, < -900 = free.
+  function bendKnots(y, s, rows, k0) {
+    const N = rows + 1, d = new Array(N).fill(0.02), e = new Array(N).fill(0), b = new Array(N).fill(0), k = new Array(N).fill(0);
+    for (let r = 0; r < rows; r++) { d[r] += 0.05; d[r + 1] += 0.05; e[r] -= 0.05; }
+    let mean = 0, m = 0;
+    for (const x of y) if (x > -900) { mean += x; m++; }
+    mean = m ? mean / m : 0;
+    for (let r = 0; r < N; r++) b[r] += 0.02 * mean;
+    for (let i = 0; i < y.length; i++) {
+      if (!(y[i] > -900)) continue;
+      const r = Math.floor(i / s);
+      if (r >= rows) break;
+      const f = i / s - r, g = 1 - f;
+      d[r] += g * g; d[r + 1] += f * f; e[r] += f * g;
+      b[r] += g * y[i]; b[r + 1] += f * y[i];
+    }
+    if (k0 > -900) { d[0] += 1e6; b[0] += 1e6 * k0; }
+    for (let r = 1; r < N; r++) { const q = e[r - 1] / d[r - 1]; d[r] -= q * e[r - 1]; b[r] -= q * b[r - 1]; }
+    k[N - 1] = b[N - 1] / d[N - 1];
+    for (let r = N - 2; r >= 0; r--) k[r] = (b[r] - e[r] * k[r + 1]) / d[r];
+    return k;
+  }
+  // a note that is bent smoothly to other notes (International Karate) is no trill: its table stays on the
+  // note and the whole bend becomes slides in the pattern. The table would go round in it for ever.
+  function findBend(n, dt, row) {
+    if (findBendAt(n, dt, row, Math.max(4, Math.round(0.1 / dt))) || findBendAt(n, dt, row, 4) || row <= 0) return;     // shorter ones only if they fall on rows
+    if (!findBendAt(n, dt, row, 3)) findBendAt(n, dt, row, 2);
+  }
+  function findBendAt(n, dt, row, R) {
+    const len = n.pit.length, s = Math.max(3, 0.12 / dt);
+    if (n.slope !== 0 || len < 3 * s) return false;
+    const cnt = new Array(16).fill(0);
+    let w = 0, tonal = 0, jumps = 0, pairs = 0, gated = 0;
+    for (const f of n.bendFrames) if (f.gate) { gated++; if (f.w < 16) cnt[f.w]++; }
+    for (let i = 1; i < 16; i++) if (cnt[i] > cnt[w] || !w) w = i;
+    if (w === 4 || cnt[w] < gated * 0.85) return false;
+    const y = [];
+    let lo = 999, hi = -999;
+    for (let i = 0; i < len; i++) {
+      const x = n.pit[i];
+      y.push(x > 0 ? x - n.tuned : -999);
+      if (!(x > 0)) continue;
+      tonal++; lo = Math.min(lo, x); hi = Math.max(hi, x);
+      if (i && n.pit[i - 1] > 0) { pairs++; if (Math.abs(x - n.pit[i - 1]) > 1) jumps++; }
+    }
+    // legato: the pitch jumps from one resting note to the next without a new attack
+    const cuts = [];
+    const rest = (a, b) => {
+      let l = 999, h = -999;
+      for (let i = a; i <= b; i++) { const x = n.pit[i]; if (!(x > 0)) return false; l = Math.min(l, x); h = Math.max(h, x); }
+      return h - l <= 0.9;
+    };
+    for (let i = R; i + R <= len; i++) if (Math.abs(n.pit[i] - n.pit[i - 1]) > 0.8 && rest(i - R, i - 1) && rest(i, i + R - 1)) cuts.push(i);
+    let beside = 0, begin = 0;                     // the rows drift a little against the tune in a long note
+    if (row > 0) cuts.forEach((x, c) => {
+      const r = (x - begin) / row, e = r - Math.round(r);
+      if (Math.abs(e) > 0.3 || x - (c ? cuts[c - 1] : 0) < row * 0.7) beside++;
+      if (Math.abs(e) <= 0.3) begin += e * row * 0.35;
+    });
+    if (beside > cuts.length * 0.25) return false;          // the rows cannot play them: an arpeggio for the table
+    if (tonal < len * 0.85 || hi - lo < 1.2 || jumps - cuts.length > 1 + pairs * 0.04) return false;
+    const line = new Array(len).fill(0), t = table(n.steps);
+    let first = 0;
+    for (let c = 0; c <= cuts.length; c++) {
+      const a = c ? cuts[c - 1] : 0, b = c < cuts.length ? cuts[c] : len, rows = Math.ceil((b - a) / s), k = bendKnots(y.slice(a, b), s, rows, -999);
+      if (!c) first = k[0];
+      for (let i = a; i < b; i++) { const r = Math.min(rows - 1, Math.floor((i - a) / s)), f = (i - a) / s - r; line[i] = k[r] * (1 - f) + k[r + 1] * f; }
+    }
+    let bent = 0, flat = 0;
+    for (let i = 0; i < len; i++) {
+      if (!(y[i] > -900)) continue;
+      const q = Math.floor(i / t.speed), m = t.steps.length;
+      bent += Math.abs(y[i] - line[i]);
+      flat += Math.abs(y[i] - n.base - t.steps[q < m ? q : t.loop < 0 ? m - 1 : t.loop + (q - t.loop) % (m - t.loop)].o);
+    }
+    if (bent / tonal > 0.4 || bent > flat * 1.1) return false;
+    if (cuts.length >= 3 && t.loop >= 0 && flat / tonal < 0.3) return false;      // a slow trill the table plays as it is
+    const was = n.base;
+    n.base = Math.max(12, Math.min(107, Math.round(first)));
+    n.bend = true;
+    n.cuts = cuts;
+    n.steps = n.steps.map(x => ({ w: x.w, o: x.w === w ? 0 : x.w === 4 ? x.o : Math.max(-48, Math.min(48, x.o + was - n.base)) }));
+    n.key = noteKey(n);
+    return true;
+  }
+  const noteKey = n => [n.ad, n.sr, n.ring, n.sync, n.filter, n.steps.slice(0, 4).map(s => s.w === 4 ? 'N' : s.w + ':' + s.o).join(' ')].join('|');
   const clampS = v => Math.max(-32, Math.min(31, v));
 
   // compact table: speed, steps, loop (WaveChip: up to 16 steps, loop or stay on the last)
@@ -1102,8 +2068,43 @@ const SIDCONV = (() => {
         if (found) { if (!best || found.n * found.speed < best.n * best.speed) best = found; break; }
       }
     }
-    if (!best) best = { speed: 1, n: Math.min(16, steps.length), loop: -1, steps: steps.slice(0, 16) };
+    if (!best) {
+      // no loop fits exactly (a vibrato that is not a whole number of frames long, Thrust): the one that is
+      // least wrong. Without this the sound stood still after its 16th step.
+      const len = steps.length;
+      best = { speed: 1, n: Math.min(16, len), loop: -1, steps: steps.slice(0, 16) };
+      const cost = (speed, L, total) => {
+        let c = 0;
+        for (let i = 0; i < len; i++) {
+          const k = Math.floor(i / speed), q = k < total ? k : L < 0 ? total - 1 : L + (k - L) % (total - L);
+          const a = steps[i], b = steps[Math.min(len - 1, q * speed)];
+          c += (a.w !== b.w ? 3 : Math.min(3, Math.abs(a.o - b.o))) * (i < 6 ? 3 : 1);
+        }
+        return c;
+      };
+      let least = cost(1, -1, best.n) * 0.9;
+      for (let speed = 1; speed <= 4; speed++)
+        for (let total = 2; total <= 16 && total * speed < len; total++)
+          for (let L = 0; L + 1 < total; L++) {
+            if ((L + (total - L) * 1.5) * speed > len) continue;     // it must have been heard one and a half times
+            const c = cost(speed, L, total) + total * 0.01;
+            if (c < least - 1e-9) { least = c; best = { speed, n: total, loop: L, steps: Array.from({ length: total }, (_, i) => steps[i * speed]) }; }
+          }
+    }
     return best;
+  }
+
+  // Drums are often over after two or three frames, long before the row ends: how long is the note heard?
+  function hear(n, row) {
+    let off = -1;
+    n.heard = 0;
+    n.frames.forEach((x, i) => {
+      if (!x.gate && i > 0 && off < 0) off = i;
+      const rel = off < 0 ? 0 : n.frames[off].sr & 15;       // release 0: silent at once, 1: one frame
+      if (x.w && (off < 0 || rel > 1 || i - off < rel)) n.heard = i + 1;
+    });
+    const plays = Math.max(1, Math.round((n.end - n.start) / row)) * row;
+    n.brief = !n.bend && !n.cuts.length && n.heard > 0 && n.heard <= 10 && n.heard < n.frames.length && n.heard + 1.5 <= plays;
   }
 
   // 4) group notes into at most 35 instruments (1-9, A-Z; WaveChip64 2.5 or later)
@@ -1125,6 +2126,34 @@ const SIDCONV = (() => {
       if (best) { best.notes.push(...g.notes); groups.delete(g.key); }
     }
     const list = [...groups.values()].sort((a, b) => b.notes.length - a.notes.length);
+    // alike in the first steps but not after them: instruments of their own, as long as there is room
+    for (let i = 0; i < list.length && list.length < MAX_INS; i++) {
+      const g = list[i], longest = g.notes.reduce((a, b) => (b.steps.length > a.steps.length ? b : a));
+      const same = [], other = [];
+      for (const n of g.notes) {
+        const m = Math.min(n.steps.length, longest.steps.length);
+        let d = 0;
+        for (let k = 0; k < m; k++) if (n.steps[k].w !== longest.steps[k].w || n.steps[k].o !== longest.steps[k].o) d++;
+        (m >= 8 && d > m * 0.3 ? other : same).push(n);
+      }
+      if (other.length < 2) continue;
+      g.notes = same;
+      list.push({ key: g.key, notes: other });
+    }
+    // 2.13.1: sounds that are over long before the row is get a stop. Longer notes of the same sound keep an
+    // instrument without one, as long as there is room.
+    for (let i = 0; i < list.length; i++) for (;;) {
+      const g = list[i], l = g.notes.filter(n => n.brief).map(n => n.heard).sort((a, b) => a - b);
+      if (!l.length || g.stop) break;
+      const mid = l[l.length >> 1], fit = [], rest = [];
+      for (const n of g.notes) (n.heard <= mid + 1 && (!n.brief || n.heard >= mid - 1) ? fit : rest).push(n);
+      const stop = fit.reduce((a, n) => Math.max(a, n.heard), mid);      // nothing of the longest of them is lost
+      if (!rest.length) { g.stop = stop; break; }
+      if (fit.length < 2 || list.length >= MAX_INS) break;
+      g.notes = rest;
+      list.push({ key: g.key, notes: fit, stop });
+    }
+    list.sort((a, b) => b.notes.length - a.notes.length);
     const keep = list.slice(0, MAX_INS);
     keep.forEach((g, i) => {
       g.id = IDS[i];
@@ -1132,14 +2161,18 @@ const SIDCONV = (() => {
       g.rep = rep;
       // the player switches the sound off soon after the note end: a release that is over by then
       const cut = g.notes.filter(n => n.quiet !== undefined).map(n => n.quiet).sort((a, b) => a - b);
-      if (cut.length) rep.sr = (rep.sr & 0xF0) | Math.min(rep.sr & 15, [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8][cut[cut.length >> 1]] ?? 8);
+      const mid = cut[cut.length >> 1], rang = cut.length ? g.notes.filter(n => n.quiet === undefined && n.after > mid + 2).length : 0;     // others ring on longer
+      if (cut.length > rang && mid < 16) rep.sr = (rep.sr & 0xF0) | Math.min(rep.sr & 15, [0, 1, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8][mid]);
+      if (g.stop && rep.steps.length > g.stop) rep.steps.length = g.stop;
       g.tab = table(rep.steps);
+      if (g.stop && (2 * g.tab.n - g.tab.loop) * g.tab.speed > g.stop) g.tab.loop = -1;      // no whole turn of the loop was heard
     });
     // the rest go to the nearest kept group
     const dist = (a, b) => {
       let d = 0;
       for (let i = 0; i < 4; i++) { const x = a.steps[i], y = b.rep.steps[i]; if (!x || !y) { d += 1; continue; } if (x.w !== y.w) d += 3; else if (x.o !== y.o) d += 0.5 + Math.min(1.5, Math.abs(x.o - y.o) / 12); }
       d += Math.abs((a.ad >> 4) - (b.rep.ad >> 4)) / 4 + Math.abs((a.ad & 15) - (b.rep.ad & 15)) / 4 + Math.abs((a.sr >> 4) - (b.rep.sr >> 4)) / 4;
+      if (b.stop && a.heard > b.stop + 1) d += 6;            // it would be cut short
       return d;
     };
     let moved = 0;
@@ -1152,21 +2185,78 @@ const SIDCONV = (() => {
     return { kept: keep, merged: list.length - keep.length, share: moved / Math.max(1, all.length) };
   }
 
-  function insLine(g) {
+  // the chip's filter value (0..2047) as the plugin's cutoff byte: the same frequency as in the plugin's PLAY
+  function cutByte(c, c8580) {
+    const hz = c8580 ? 30 + 5.9 * c : 200 + 15500 / (1 + Math.exp((1180 - c) / 190));
+    return Math.max(0, Math.min(255, Math.round(Math.log2(hz / 30) * 255 / 8.6439)));
+  }
+  function insLine(g, c8580) {
     const r = g.rep, t = g.tab, h = v => v.toString(16).toUpperCase();
     const flt = ['off', 'lp', 'bp', 'hp'][r.filter];
+    let cut = r.cut >> 3, res = r.res, sweep = 0;
+    if (r.filter) {
+      cut = cutByte(r.cut, c8580);
+      if (r.cutN > 0) sweep = clampS(Math.round((cutByte(r.cutTo, c8580) - cut) / r.cutN));
+      res = Math.min(15, Math.round(c8580 ? (9 + 1.05 * r.res) / 1.881 : (9 + 0.85 * r.res) / 1.683));      // as wide as in PLAY
+    }
     const sg = v => (v >= 0 ? '+' : '') + v;
     const steps = t.steps.map(s => (s.w ? WAVES[s.w] : '...') + (s.o >= 0 ? '+' : '-') + String(Math.abs(s.o)).padStart(2, '0')).join(' ');
-    return `instrument ${g.id}  adsr ${h(r.ad >> 4)} ${h(r.ad & 15)} ${h(r.sr >> 4)} ${h(r.sr & 15)}  filter ${flt} ${h(r.cut).padStart(2, '0')} ${h(r.res)} ${sg(r.filter ? r.cutSweep : 0)}  pulse ${h(r.pw).padStart(2, '0')} ${sg(r.pwSweep)}  ring ${r.ring}  sync ${r.sync}  speed ${t.speed}  loop ${t.loop < 0 ? 'off' : h(t.loop).padStart(2, '0')}  table ${steps}`;
+    return `instrument ${g.id}  adsr ${h(r.ad >> 4)} ${h(r.ad & 15)} ${h(r.sr >> 4)} ${h(r.sr & 15)}  filter ${flt} ${h(cut).padStart(2, '0')} ${h(res)} ${sg(sweep)}  pulse ${h(r.pw).padStart(2, '0')} ${sg(r.pwSweep)}  ring ${r.ring * 2}  sync ${r.sync * 2}  speed ${t.speed}  loop ${t.loop < 0 ? 'off' : h(t.loop).padStart(2, '0')}  ${g.stop ? `stop ${g.stop}  ` : ''}table ${steps}`;
+  }
+
+  // 2.12: a BASIC program waits with FOR ... NEXT and needs time of its own for every note: a note of n rows lasts
+  // n * s + c frames, so the notes never stay on a grid. Finds s and c and moves the notes onto whole rows.
+  function evenOut(vn, dt) {
+    const on = [].concat(...vn).map(n => n.start).sort((a, b) => a - b), at = [];
+    for (const x of on) if (!at.length || x - at[at.length - 1] >= 4) at.push(x);     // voices set one after the other count as one
+    if (at.length < 8) return;
+    const all = [], num = at.length - 1;
+    let top = 0;
+    for (let i = 0; i <= 440; i++) {
+      const s = 4 + i * 0.05;
+      let best = { s, c: 0, fit: 0 };
+      for (let k = 0; k <= 10; k++) {
+        const c = s * k * 0.06;
+        let ok = 0;
+        for (let j = 1; j < at.length; j++) { const x = (at[j] - at[j - 1] - c) / s, q = Math.round(x); if (q >= 1 && Math.abs(x - q) <= 0.15) ok++; }
+        if (ok / num > best.fit + (k ? 0.02 : 0)) best = { s, c, fit: ok / num };
+      }
+      all.push(best);
+      top = Math.max(top, best.fit);
+    }
+    if (top < 0.75) return;
+    let pick = { s: 0, c: 0, fit: 0 };
+    for (const x of all) { const bpm = 60 / (x.s * dt * 4); if (x.fit >= Math.min(0.95, top - 0.03) && (bpm >= 60 || pick.s === 0)) pick = x; }
+    // the rows of every note start; the song keeps its length
+    let rows = 0;
+    const to = [0];
+    for (let j = 1; j < at.length; j++) { rows += Math.max(1, Math.round((at[j] - at[j - 1] - pick.c) / pick.s)); to.push(rows); }
+    const one = (at[at.length - 1] - at[0]) / rows;
+    for (let j = 0; j < to.length; j++) to[j] = at[0] + to[j] * one;
+    // noises and effects have no beat: leave them alone when notes would become much longer or shorter
+    let bent = 0;
+    for (let j = 1; j < at.length; j++) { const q = (to[j] - to[j - 1]) / (at[j] - at[j - 1]); if (q < 0.77 || q > 1.3) bent++; }
+    if (bent > num * 0.06) return;
+    const move = f => {
+      if (f <= at[0]) return f;
+      let j = 0, b = at.length - 1;
+      while (j < b) { const m = (j + b + 1) >> 1; if (at[m] <= f) j = m; else b = m - 1; }
+      if (j + 1 >= at.length) return Math.round(to[j] + (f - at[j]));
+      return Math.round(to[j] + (f - at[j]) * (to[j + 1] - to[j]) / (at[j + 1] - at[j]));
+    };
+    for (const v of vn) for (const n of v) { n.start = move(n.start); n.end = Math.max(n.start + 1, move(n.end)); }
   }
 
   // 5) frames per row (may be fractional): from the gaps between note starts in each voice
   function suggestSpeed(voiceNotes, dt) {
-    const gaps = [], starts = [];
+    const gaps = [], starts = [], tied = [];
     for (const v of voiceNotes) for (let i = 0; i < v.length; i++) {
       starts.push(v[i].start);
+      v[i].cuts.forEach((c, k) => { const d = c - (k ? v[i].cuts[k - 1] : 0); if (d >= 2) tied.push(d); });     // notes tied to it
       if (i) { const d = v[i].start - v[i - 1].start; if (d >= 2 && d <= 400) gaps.push(d); }
     }
+    // mostly held notes: the melody is in the tied ones
+    if (gaps.length < 4 || tied.length > gaps.length * 2) for (const d of tied) gaps.push(d);
     if (gaps.length < 4) return { s: 6, off: 0, fit: 0 };
     const cands = [];
     for (let s = 2; s <= 24.001; s += 0.01) {
@@ -1181,7 +2271,15 @@ const SIDCONV = (() => {
     const bpmOf = c => 60 / (c.s * dt * 4);
     const nice = good.filter(c => bpmOf(c) >= 70 && bpmOf(c) <= 190);
     const pickFrom = nice.length ? nice : good;
-    const pick = pickFrom.reduce((x, y) => (y.s > x.s ? y : x));
+    const pick = { s: pickFrom.reduce((x, y) => (y.s > x.s ? y : x)).s };
+    // rows this long are too coarse for slides and legato notes: halve them while the song still fits
+    let last = 0;
+    for (const v of voiceNotes) for (const n of v) last = Math.max(last, n.end);
+    while (60 / (pick.s * dt * 4) < 70 && last / (32 * pick.s) < 60) pick.s /= 2;
+    // tied notes between the rows: half or a third of the row, if they then fall on rows
+    const beside = s => tied.filter(d => Math.abs(d / s - Math.round(d / s)) > 0.25 || Math.round(d / s) < 1).length;
+    if (tied.length >= 6 && beside(pick.s) > tied.length * 0.2)
+      for (let k = 2; k <= 4; k++) if (pick.s / k >= 2.4 && last / (32 * pick.s / k) < 90 && beside(pick.s / k) < beside(pick.s) * 0.4) { pick.s /= k; break; }
     // phase offset over the absolute start frames
     let best = null;
     for (let k = 0; k < 40; k++) {
@@ -1219,11 +2317,12 @@ const SIDCONV = (() => {
   // 7) samples played through the volume register. A stretch of rising addresses is one trigger of a sound,
   // its first address says which sound, its speed the pitch. The sound itself is what was written to the chip.
   const DIGI_IDS = '9ABCDEFGHIJKLMNOPQRSTUVWXYZ';        // 1-8 are built into the plugin
+  const DIGI_LEN = 120000, DIGI_ALL = 1080000;            // samples: one sound (as the plugin takes), all of a song
   function digis(info) {
     const D = info.digi, none = { sounds: [], events: [], lost: 0 };
     if (!D || !D.runs.length) return none;
     const byPC = new Map();
-    for (const x of D.runs) if ((x.w1 - x.w0) / (x.c1 - x.c0) * info.clock >= 1000) { if (!byPC.has(x.pc)) byPC.set(x.pc, []); byPC.get(x.pc).push(x); }
+    for (const x of D.runs) if ((x.w1 - x.w0) / (x.c1 - x.c0) * info.clock >= 1000 && x.c0 >= D.t0) { if (!byPC.has(x.pc)) byPC.set(x.pc, []); byPC.get(x.pc).push(x); }
     // the player's own load instruction first; others only where it is silent
     let raw = [];
     for (const l of [...byPC.values()].sort((a, b) => b.reduce((s, x) => s + x.b - x.a, 0) - a.reduce((s, x) => s + x.b - x.a, 0)))
@@ -1242,8 +2341,11 @@ const SIDCONV = (() => {
       const x = Object.assign({}, r, { len: r.b - r.a, speed: (r.b - r.a) / (r.c1 - r.c0) * info.clock }), h = runs[runs.length - 1];
       if (h && x.pc === h.pc && x.c0 - end.c1 < 0.003 * info.clock && x.a > h.a + 4 && x.a < h.b && x.b <= h.b + 2 && end.b >= h.b - 2
           && Math.abs(x.speed / h.speed - 1) < 0.04) { h.len += x.len; h.c1 = x.c1; h.w1 = x.w1; h.held = true; }
+      // a long sound read page by page by two loops in turn (one for each half of the bytes)
+      else if (h && x.pc !== end.pc && x.c0 - end.c1 < 0.003 * info.clock && (x.a & 255) <= 8 && (end.b & 255) >= 0xF8
+          && ((x.a >> 8) === (end.b >> 8) || (x.a >> 8) === (end.b >> 8) + 1) && Math.abs(x.speed / h.speed - 1) < 0.1) { h.len += x.len; h.c1 = x.c1; h.w1 = x.w1; h.b = x.b; h.turns = true; }
       else runs.push(x);
-      end = x;
+      end = r;
     }
     const keyOf = new Map(); let k = -9;
     for (const a of [...new Set(runs.map(x => x.a))].sort((x, y) => x - y)) { if (a - k > 4) k = a; keyOf.set(a, k); }
@@ -1256,16 +2358,19 @@ const SIDCONV = (() => {
     const list = [...groups.values()].sort((a, b) => b.runs.length - a.runs.length);
     const kept = list.slice(0, DIGI_IDS.length).sort((a, b) => a.runs[0].c0 - b.runs[0].c0);
     const word = ((info.name || '').normalize('NFKD').toUpperCase().match(/[A-Z0-9]+/g) || ['DIGI']).find(w => w.length > 2 && w !== 'THE') || 'DIGI';
+    let room = DIGI_ALL;
     kept.forEach((g, i) => {
       g.id = DIGI_IDS[i]; g.name = word.slice(0, 6) + ' ' + (i + 1);
       const L = g.runs.reduce((a, b) => (b.len > a.len ? b : a));
       // the music writes the volume too: keep only what comes from the instructions that write every sample
       const cnt = new Map(); for (let j = L.w0; j < L.w1; j++) cnt.set(D.pc[j], (cnt.get(D.pc[j]) || 0) + 1);
-      let s = []; for (let j = L.w0; j < L.w1; j++) if (cnt.get(D.pc[j]) >= L.len * 0.6) s.push(D.val[j]);
+      let s = []; for (let j = L.w0; j < L.w1; j++) if (cnt.get(D.pc[j]) >= L.len * (L.turns ? 0.3 : 0.6)) s.push(D.val[j]);
       if (!s.length) s = Array.from(D.val.slice(L.w0, L.w1));
       const real = s.length / (L.c1 - L.c0) * info.clock;
       while (s.length > 64 && s[s.length - 1] === s[s.length - 2]) s.pop();
-      g.samples = s.length > 39000 ? s.slice(0, 39000) : s; g.len = L.len;   // the plugin takes 40000
+      const most = Math.min(DIGI_LEN, Math.max(room, 64));
+      g.samples = s.length > most ? s.slice(0, most) : s; g.len = L.len;
+      room -= Math.min(room, g.samples.length);
       const semi = new Map();                             // the speed used most becomes C-4
       for (const x of g.runs) { const n = Math.round(12 * Math.log2(x.speed / L.speed)); semi.set(n, (semi.get(n) || 0) + 1); }
       const n0 = [...semi.entries()].sort((a, b) => b[1] - a[1])[0][0];
@@ -1329,7 +2434,7 @@ const SIDCONV = (() => {
       let hold = 8;
       for (let k = from; k < stop; k++) { const p = Math.floor((k - from) * inc); if (p < d.samples.length && k - from < len) hold = d.samples[p]; track[k] = hold; }
     });
-    const cut = (a, b) => { const s = Array.from(track.subarray(Math.max(0, Math.round(a * rate)), Math.round(b * rate))); while (s.length > 64 && s[s.length - 1] === s[s.length - 2]) s.pop(); return s; };
+    const cut = (a, b) => { const s = Array.from(track.subarray(Math.max(0, Math.round(a * rate)), Math.round(b * rate))); while (s.length > 64 && s[s.length - 1] === s[s.length - 2]) s.pop(); return s.length > DIGI_LEN ? s.slice(0, DIGI_LEN) : s; };
     const name = j => dg.word.slice(0, 6) + ' ' + (j + 1);
 
     const use = new Map(); for (const x of best.seq) { if (!use.has(x.s)) use.set(x.s, []); use.get(x.s).push(x); }
@@ -1370,12 +2475,23 @@ const SIDCONV = (() => {
 
   // the whole conversion. o: { rpb, speed (frames/row, 0 = auto), offset, loopDetect, fromBar, toBar, title, chip, noteOffs, voiceOn:[1,1,1] }
   function analyse(info) {
-    const { frames: fr, dt, multi, at } = frames(info);
-    const vn = notes(fr, info.clock, multi);
+    const { frames: fr, dt, multi, even, at } = frames(info);
+    const vn = notes(fr, info.clock, multi, dt, info.basic);
     const all = [].concat(...vn);
-    for (const n of all) describe(n);
+    for (const n of all) { while (n.pit.length && n.pit[n.pit.length - 1] <= 0) n.pit.pop(); describe(n, dt, 0); }
+    // now that the rows are known: notes tied beside them are none, shorter ones may be
+    let sp = suggestSpeed(vn, dt);
+    if (info.basic && sp.fit < 0.9) {
+      // on whole rows only where that really finds a beat
+      const old = all.map(n => [n.start, n.end]);
+      evenOut(vn, dt);
+      const s2 = suggestSpeed(vn, dt);
+      if (s2.fit >= 0.85 && s2.fit >= sp.fit + 0.1) sp = s2;
+      else all.forEach((n, i) => { [n.start, n.end] = old[i]; });
+    }
+    for (const n of all) if (n.cuts.length || (!n.bend && n.pit.length > 2 * sp.s)) describe(n, dt, sp.s);
+    for (const n of all) hear(n, sp.s);
     const ins = instruments(all);
-    const sp = suggestSpeed(vn, dt);
     let dg = digis(info);
     if (crowded(dg.events, sp.s * dt) > 0.12) {
       dg = phrases(dg);
@@ -1412,6 +2528,12 @@ const SIDCONV = (() => {
       lastRowN = r;
     }
     const fit = all.length ? onGrid / all.length : 1;
+    // the rows may have crept away from the first guess: over the whole tune the tempo is known better
+    let real = s;
+    if (!an.sp.steady && !o.speed && fit >= 0.9 && all.length > 8 && all[all.length - 1].n.row > all[0].n.row) {
+      const z = all[all.length - 1].n, span = z.row - all[0].n.row, x = (z.start - all[0].n.start) / span;
+      if (Math.abs(x - s) * span > s && Math.abs(x / s - 1) < 0.15) real = x;
+    }
     let lastRow = 0;
     for (const x of all) lastRow = Math.max(lastRow, x.n.endRow);
     const useDigi = an.dg.events.length > 0 && !(o.voiceOn && o.voiceOn[3] === 0);
@@ -1423,6 +2545,7 @@ const SIDCONV = (() => {
     }
     let rows = lastRow + 1;
     const grid = [0, 1, 2, 3].map(() => new Array(rows).fill(null));
+    const slides = [0, 1, 2].map(() => new Array(rows).fill(0));   // per 1/50 s in 1/32 semitones, + up, - down
     let lost = 0;
     an.vn.forEach((list, v) => {
       if (o.voiceOn && !o.voiceOn[v]) return;
@@ -1430,10 +2553,85 @@ const SIDCONV = (() => {
       list.forEach((n, i) => {
         const r = n.row;
         if (g[r] && g[r].note !== '===') { lost++; return; }
+        // trills faster than the rows: of several notes in one row the longest stays, not the first
+        for (let j = i + 1; j < list.length && list[j].row === r; j++) if (list[j].end - list[j].start > n.end - n.start) { lost++; return; }
         g[r] = { note: WC.noteName(n.base), ins: n.ins || '.' };
         const next = list[i + 1];
         const er = n.endRow;
-        if (o.noteOffs && n.end < (next ? next.start : Infinity) && er > r && er < rows && (!next || next.row > er) && !g[er]) g[er] = { note: '===', ins: '.' };
+        // a long note that leaves its pitch and is not back in the table: slide row by row to where it goes
+        const inst = an.ins.kept.find(x => x.id === n.ins);
+        if (inst) {
+          const tb = inst.tab, len = n.pit.length, P = tb.loop < 0 ? 0 : (tb.n - tb.loop) * tb.speed, half = Math.floor(P / 2);
+          const at = f => { const k = Math.floor(f / tb.speed); return tb.steps[k < tb.n ? k : tb.loop < 0 ? tb.n - 1 : tb.loop + (k - tb.loop) % (tb.n - tb.loop)].o; };
+          const last = Math.min(Math.max(er, r + Math.round(len / s)), next ? next.row : rows) - r, ticks = s * an.dt * 50, fx = [];
+          let pos = 0, most = 0;
+          if (n.bend && last > 0) {
+            // parts: where the tune jumps to another note without a new attack, a tied note
+            const from = [0], row = [0];
+            let drift = 0;
+            for (const c of n.cuts) { const x = Math.round((c - drift) / s), e = c - drift - x * s; if (Math.abs(e) <= s * 0.3) drift += e * 0.35; if (x > row[row.length - 1] && x < last) { from.push(c); row.push(x); } }
+            for (let j = 0; j < from.length; j++) {
+              const a = from[j], b = j + 1 < from.length ? from[j + 1] : len, num = (j + 1 < row.length ? row[j + 1] : last) - row[j];
+              let base = n.base;
+              if (j) {
+                let m = 0;
+                const to = Math.max(a + 1, Math.min(a + 4, b));
+                for (let i = a; i < to; i++) m += n.pit[i] - n.tuned;
+                base = Math.max(12, Math.min(107, Math.round(m / (to - a))));
+                if (r + row[j] >= rows) break;
+                g[r + row[j]] = { note: WC.noteName(base), ins: g[r].ins, tie: true };
+              }
+              const y = n.pit.slice(a, b).map(x => x > 0 ? x - base - n.tuned : -999), k = bendKnots(y, s, num, 0), size = b - a;
+              let at2 = 0;
+              for (let q = 0; q < num; q++) {
+                let want = k[q + 1];
+                const f = Math.round((q + 1) * s), to = Math.round(want);      // resting on a note: exactly there
+                const rests = (p, e) => {
+                  let m = 0;
+                  for (let i = Math.max(0, p); i <= Math.min(size - 1, e); i++) if (y[i] > -900) { if (Math.abs(y[i] - to) > 0.6) return false; m++; }
+                  return m > 3;
+                };
+                if (f >= size || rests(f - 6, f) || rests(f, f + 6)) want = f >= size && q ? at2 : to;
+                const val = j && !q ? 0 : Math.max(-255, Math.min(255, Math.round((want - at2) * 32 / ticks)));      // the tie needs the effect column
+                if (r + row[j] + q < rows) slides[v][r + row[j] + q] = val;
+                at2 += val * ticks / 32;
+              }
+            }
+          } else for (let q = 0; q < last; q++) {
+            const f = Math.min(len - 1, Math.round((q + 1) * s));
+            let want = 0, ok = false;
+            if (f >= 0) {                                        // how far the tune is from the table, over one turn of its loop
+              let d = 0, m = 0;
+              for (let k = Math.max(0, f - half); k <= Math.min(len - 1, f + half); k++) if (n.pit[k] > 0) { d += n.pit[k] - n.base - n.tuned - at(k); m++; }
+              ok = m > half; want = m ? d / m : 0;
+            }
+            if (n.slope !== 0) {                                 // a trill that climbs: straight on, as long as the tune does
+              let m = 0, c = 0;
+              for (let k = Math.max(0, f - 13); k <= Math.min(len - 1, f + 13); k++) if (n.pit[k] > 0) { m += n.pit[k] - n.base - n.tuned - at(k) - n.slope * k; c++; }
+              ok = c > 0;
+              want = ok ? n.slope * (q + 1) * s + (Math.abs(m / c) < 1.2 ? 0 : m / c) : pos;
+            }
+            let val = ok ? Math.round((want - pos) * 32 / ticks) : 0;
+            if (Math.abs(want - pos) < 0.12) val = 0;
+            val = Math.max(-255, Math.min(255, val));
+            fx.push(val);
+            pos += val * ticks / 32;
+            most = Math.max(most, Math.abs(want));
+          }
+          // only if it brings the note closer to the tune, frame by frame
+          let bad0 = 0, bad1 = 0, seen = 0, off0 = 0, off1 = 0;
+          for (let k = 0; k < len && fx.length; k++) {
+            if (!(n.pit[k] > 0)) continue;
+            const d = n.pit[k] - n.base - n.tuned - at(k), R = k / s;
+            let sl = 0;
+            for (let j = 0; j < fx.length && j < R; j++) sl += fx[j] * ticks / 32 * Math.min(1, R - j);
+            seen++; if (Math.abs(d) > 0.6) bad0++; if (Math.abs(d - sl) > 0.6) bad1++; off0 += Math.min(2, Math.abs(d)); off1 += Math.min(2, Math.abs(d - sl));
+          }
+          if (most > 0.8 && (n.slope !== 0 || (bad0 - bad1 > Math.max(3, seen * 0.1) && off1 < off0 * 0.85))) fx.forEach((x, q) => { if (r + q < rows) slides[v][r + q] = x; });
+        }
+        let er2 = er;                        // a tied note there: one row later
+        while (er2 > r && er2 < rows && er2 < er + 4 && g[er2] && g[er2].tie) er2++;
+        if (o.noteOffs && n.end < (next ? next.start : Infinity) && er2 > r && er2 < rows && (!next || next.row > er2) && !g[er2]) g[er2] = { note: '===', ins: '.' };
       });
     });
     if (useDigi) {
@@ -1466,7 +2664,7 @@ const SIDCONV = (() => {
       if (first < rows) from = Math.floor(first / rowsPerBar) * rowsPerBar;
     }
     let to = o.toBar ? Math.min(rows, o.toBar * rowsPerBar) : rows;
-    let cut = grid.map(g => g.slice(from, to));
+    let cut = grid.map(g => g.slice(from, to)), slid = slides.map(g => g.slice(from, to));
     rows = cut[0].length;
     let loop = o.loop | 0, loopNote = '';
     if (o.loopDetect) {
@@ -1477,22 +2675,23 @@ const SIDCONV = (() => {
         // move the loop start onto a pattern boundary with empty rows in front
         const pad = (64 - (L.a % 64)) % 64;
         cut = cut.map(g => new Array(pad).fill(null).concat(g.slice(0, L.a + L.p)));
+        slid = slid.map(g => new Array(pad).fill(0).concat(g.slice(0, L.a + L.p)));
         rows = pad + L.a + L.p; loop = (pad + L.a) / 64;
         loopNote = `Loop found: from position ${WC.hex2(loop)}, ${L.p / 64} patterns long` + (pad ? ` (with ${pad} empty rows added at the start).` : '.');
       } else if (L) {
-        cut = cut.map(g => g.slice(0, L.a + L.p)); rows = L.a + L.p;
+        cut = cut.map(g => g.slice(0, L.a + L.p)); slid = slid.map(g => g.slice(0, L.a + L.p)); rows = L.a + L.p;
         loopNote = `The song repeats after ${L.p} rows, which is not a whole number of patterns. At the end it jumps to the start instead of the loop. Try other rows per beat or frames per row.`;
       } else loopNote = 'No repeat found. At the end the song jumps to the start. Reading more seconds may help.';
     }
     const nPat = Math.max(1, Math.ceil(rows / 64));
     for (const g of cut) while (g.length < nPat * 64) g.push(null);
-    const rowSec = s * an.dt;
+    const rowSec = real * an.dt;
     const bpm = 60 / (rowSec * rpb);
     const inf = an.info;
     const usedD = new Set(cut[3].filter(c => c && c.note !== '===').map(c => c.ins));
     const digiOut = an.dg.sounds.filter(d => usedD.has(d.id));
     const out = WC.assemble(cut, nPat, {
-      digis: digiOut, rpb, loop, chip: o.chip, title: o.title, insLines: an.ins.kept.map(insLine), insComment: 'measured from the SID tune', bpm, source: 'SID',
+      digis: digiOut, slides: slid, rpb, loop, chip: o.chip, title: o.title, insLines: an.ins.kept.map(g => insLine(g, +o.chip === 8580)), insComment: 'measured from the SID tune', bpm, source: 'SID',
       comments: [`${inf.name} / ${inf.author}${inf.released ? ' (' + inf.released + ')' : ''}, subtune ${inf.subtune} of ${inf.songs}`,
         `${+(1 / an.dt).toFixed(2)} player frames per second, ${+s.toFixed(3)} frames per row`],
     });
@@ -1541,10 +2740,11 @@ function useMidi(m, name) {
   mode = 'midi'; document.body.classList.remove('sid');
   midi = m; fileName = name;
   srcs = WC.sources(midi);
-  set = WC.defaultSettings(srcs);
+  set = WC.defaultSettings(srcs, +$('vox').value);
   grids = {};
   for (const r of [2, 3, 4, 6, 8]) grids[r] = WC.gridFit(midi, r);
   const g = WC.suggestGrid(midi);
+  if (g.rpb === 2 && srcs.some(s => s.drums)) g.rpb = 4;      // drums and bass share a voice: they need rows to take turns
   $('rpb').innerHTML = [2, 3, 4, 6, 8].map(r => `<option value="${r}">${r} · ${Math.round(grids[r].fit * 100)} %</option>`).join('');
   $('rpb').value = g.rpb;
   $('name').value = cleanName(name.replace(/\.(mid|midi)$/i, ''));
@@ -1554,7 +2754,7 @@ function useMidi(m, name) {
 }
 function cleanName(s) { return (s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'midi song').slice(0, 28); }
 const b64 = u => { let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(t); };
-const bpm = () => midi && midi.tempos.length ? 60000000 / midi.tempos[0].us : 120;
+const bpm = () => midi ? WC.mainBpm(midi) : 120;
 async function loadFile(f) {
   if (!f) return;
   try {
@@ -1581,11 +2781,11 @@ $('demo').addEventListener('click', () => { rawB64 = null; useMidi(demoMidi(), '
 function drawSrcs() {
   $('srcs').innerHTML = srcs.map(s => {
     const c = set[s.id];
-    const vb = [0, 1, 2, 3].map(v => `<button type="button" class="${v ? '' : 'off'}" data-id="${esc(s.id)}" data-v="${v}" aria-pressed="${c.voice === v}" aria-label="${v ? 'Voice ' + v : 'Off'}">${v || '–'}</button>`).join('');
+    const vb = ($('vox').value === '6' ? [0, -1, 1, 2, 3, 4, 5, 6] : [0, -1, 1, 2, 3]).map(v => `<button type="button" class="${v > 0 ? '' : 'off'}" data-id="${esc(s.id)}" data-v="${v}" aria-pressed="${c.voice === v}" aria-label="${v > 0 ? 'Voice ' + v : v ? 'Plays in gaps' : 'Off'}">${v > 0 ? v : v ? '+' : '–'}</button>`).join('');
     const opts = INS_OPTS.map(k => `<option value="${k}"${c.ins === k ? ' selected' : ''}>${k === 'GM' ? 'Drums' : k === '.' ? '· Preset' : k + ' ' + WC.INS_NAMES[k]}</option>`).join('');
     const oct = [-3, -2, -1, 0, 1, 2, 3].map(o => `<option value="${o}"${c.oct === o ? ' selected' : ''}>${o > 0 ? '+' + o : o} oct.</option>`).join('');
-    return `<div class="src"><div><div class="nm">${esc(s.name)}${s.drums ? '<span class="tag">Drums</span>' : ''}${s.poly > 0.3 ? '<span class="tag">Chords</span>' : ''}</div>
-      <div class="meta">Channel ${s.ch + 1} · ${s.count} notes · ${WC.noteName(s.lo)}–${WC.noteName(s.hi)}</div></div><div></div>
+    return `<div class="src"><div><div class="nm">${esc(s.name)}${s.drums ? '<span class="tag">Drums</span>' : ''}${s.poly > 0.3 ? '<span class="tag">Chords</span>' : ''}${s.twin ? '<span class="tag">Doubles ' + esc(s.twin) + '</span>' : ''}</div>
+      <div class="meta">Channel ${s.ch + 1}${s.sound && s.sound !== s.name ? ' · ' + s.sound : ''} · ${s.count} notes · ${WC.noteName(s.lo)}–${WC.noteName(s.hi)}</div></div><div></div>
       <div class="ctl"><div class="vb" role="group" aria-label="Voice for ${esc(s.name)}">${vb}</div>
       <select data-id="${esc(s.id)}" data-k="ins" aria-label="Instrument">${opts}</select>
       <select data-id="${esc(s.id)}" data-k="oct" aria-label="Octave"${c.ins === 'GM' ? ' disabled' : ''}>${oct}</select></div></div>`;
@@ -1602,12 +2802,12 @@ $('srcs').addEventListener('change', e => {
   drawSrcs(); run();
 });
 for (const id of ['rpb', 'prio', 'from', 'to', 'loop', 'chip', 'trim', 'offs', 'drumfirst', 'ins', 'loopauto']) $(id).addEventListener('input', run);
-$('name').addEventListener('input', () => { $('save').textContent = 'Save file (.txt)'; });
+$('vox').addEventListener('input', () => { if (mode !== 'midi' || !midi) return; set = WC.defaultSettings(srcs, +$('vox').value); drawSrcs(); run(); });
 
 // ---------- convert + show
 function opts() {
-  const rpb = +$('rpb').value || 4, p = $('prio').value;
-  return { rpb, offset: (grids[rpb] || {}).off || 0, settings: set, prio: { 1: p, 2: p, 3: p }, noteOffs: $('offs').checked,
+  const rpb = +$('rpb').value || 4;
+  return { rpb, voices: +$('vox').value, offset: (grids[rpb] || {}).off || 0, settings: set, prio: $('prio').value, noteOffs: $('offs').checked,
     trimStart: $('trim').checked, fromBar: Math.max(1, +$('from').value || 1), toBar: +$('to').value || 0, loop: +$('loop').value || 0,
     chip: $('chip').value, writeIns: $('ins').checked, drumFirst: $('drumfirst').checked, title: $('name').value || fileName };
 }
@@ -1619,7 +2819,7 @@ function run() {
   if (!res.grid) { st.innerHTML = ''; $('msgs').innerHTML = `<li class="err">${esc(res.error)}</li>`; $('trk').innerHTML = ''; $('tabs').innerHTML = ''; toggle(false); return; }
   const box = (v, l, bad) => `<div class="${bad ? 'bad' : ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
   st.innerHTML = box(res.patterns + '/64', 'Patterns', res.patterns > 64) + box(res.order.length + '/64', 'Positions', res.order.length > 64)
-    + box(Math.ceil(res.bars), 'Bars in the sequence') + box(+res.bpm.toFixed(2), 'BPM on the MPC');
+    + box(Math.ceil(res.bars), 'Bars in the sequence') + box(+res.bpm.toFixed(2), 'BPM on the MPC') + (res.heard === undefined ? '' : box(Math.round(res.heard * 100) + ' %', 'of the notes heard'));
   const fitBtn = res.error && (res.patterns > 64 || res.order.length > 64)
     ? ' <button type="button" id="fit" class="go" style="margin-top:8px">Shorten to fit</button>' : '';
   $('msgs').innerHTML = (res.error ? [`<li class="err">${esc(res.error)}${fitBtn}</li>`] : []).concat(res.warn.map(w => `<li>${esc(w)}</li>`)).join('');
@@ -1642,7 +2842,12 @@ $('msgs').addEventListener('click', e => {
   $('note').textContent = `Shortened to bar ${lo}. You can still change "To bar".`;
   run();
 });
-function toggle(on) { $('save').disabled = $('copy').disabled = !on; }
+function toggle(on) {
+  const six = mode === 'midi' && $('vox').value === '6';
+  for (const i of ['save', 'copy', 'save2', 'copy2']) $(i).disabled = !on;
+  $('save2').hidden = $('copy2').hidden = $('how6').hidden = !six;
+  $('save').textContent = six ? 'Save file A (.txt)' : 'Save file (.txt)'; $('copy').textContent = six ? 'Copy text A' : 'Copy text';
+}
 function drawTabs() {
   $('tabs').innerHTML = '<span class="lbl">Position</span>' + res.order.map((p, k) =>
     `<button type="button" data-k="${k}" aria-pressed="${k === view}" title="Pattern ${hex(p)}">${hex(k)}:${hex(p)}</button>`).join('');
@@ -1651,12 +2856,13 @@ $('tabs').addEventListener('click', e => { const b = e.target.closest('button');
 const hex = n => n.toString(16).toUpperCase().padStart(2, '0');
 function drawGrid() {
   const rpb = +$('rpb').value, base = view * 64, rpbar = rpb * 4, dg = !!(res.digis && res.digis.length);
-  let h = '<table><thead><tr><td>Row</td><td>Voice 1</td><td>Voice 2</td><td>Voice 3</td>' + (dg ? '<td>Digi</td>' : '') + '</tr></thead><tbody>';
+  const nv = mode === 'midi' ? res.grid.length : 3;
+  let h = '<table><thead><tr><td>Row</td>' + Array.from({ length: nv }, (_, v) => `<td>Voice ${v + 1}</td>`).join('') + (dg ? '<td>Digi</td>' : '') + '</tr></thead><tbody>';
   for (let r = 0; r < 64; r++) {
     h += `<tr id="r${r}" class="${r % rpb ? '' : 'beat'}${r % rpbar || !r ? '' : ' bar'}"><td class="rn">${hex(r)}</td>`;
-    for (let v = 0; v < (dg ? 4 : 3); v++) {
+    for (let v = 0; v < (dg ? 4 : nv); v++) {
       const c = res.grid[v][base + r];
-      h += '<td class="v">' + (!c ? '--- .' : c.note === '===' ? '<span class="o">===</span> .' : `<span class="n">${c.note}</span> <span class="${v === 3 ? 'd' : 'i'}">${c.ins}</span>`) + '</td>';
+      h += '<td class="v">' + (!c ? '--- .' : c.note === '===' ? '<span class="o">===</span> .' : `<span class="n">${c.note}</span> <span class="${dg && v === 3 ? 'd' : 'i'}">${c.ins}</span>`) + '</td>';
     }
     h += '</tr>';
   }
@@ -1691,7 +2897,7 @@ function playSid() {
       $('srcs').innerHTML = '<p class="muted"></p>'; $('srcs').firstChild.textContent = 'This SID could not be played: ' + e.message;
       return;
     }
-    if (sidAn.sp.steady) $('rpb').value = 60 / (sidAn.sp.s * sidAn.dt * 4) > 160 ? 8 : 4;
+    $('rpb').value = 60 / (sidAn.sp.s * sidAn.dt * 4) > (sidAn.sp.steady ? 160 : 200) ? 8 : 4;     // the MPC goes up to 300 BPM
     drawSid(); run();
   }, 40);
 }
@@ -1747,33 +2953,36 @@ function sidOpts() {
 }
 
 // ---------- save / copy
-const fileOut = () => cleanName($('name').value || 'midi song') + '.txt';
+const fileOut = b => cleanName($('name').value || 'midi song').slice(0, 26).trim() + (mode === 'midi' && $('vox').value === '6' ? (b ? ' B' : ' A') : '') + '.txt';
+const textOut = b => (b && res.parts ? res.parts[1] : res).text;
 let dl = null;
 (async () => { try { dl = await window.claude?.use?.('downloads'); } catch { dl = null; } })();
-$('save').addEventListener('click', async () => {
+const saveFile = async b => {
   if (!res || res.error) return;
   const note = $('note');
   if (!dl && !window.claude) {
     // opened as a plain file (e.g. from the plugin zip): an ordinary browser download
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([res.text], { type: 'text/plain;charset=utf-8' }));
-    a.download = fileOut(); document.body.appendChild(a); a.click(); a.remove();
+    a.href = URL.createObjectURL(new Blob([textOut(b)], { type: 'text/plain;charset=utf-8' }));
+    a.download = fileOut(b); document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut() + ' (in your Downloads folder)';
+    note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut(b) + ' (in your Downloads folder)';
     return;
   }
-  if (!dl) { note.style.color = 'var(--yellow)'; note.textContent = 'Saving does not work in this view. Use "Copy text" and save the text as ' + fileOut() + '.'; return; }
-  try { await dl.save({ filename: fileOut(), data: res.text }); note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut(); }
+  if (!dl) { note.style.color = 'var(--yellow)'; note.textContent = 'Saving does not work in this view. Use "Copy text" and save the text as ' + fileOut(b) + '.'; return; }
+  try { await dl.save({ filename: fileOut(b), data: textOut(b) }); note.style.color = 'var(--green)'; note.textContent = 'Saved: ' + fileOut(b); }
   catch (e) {
     note.style.color = 'var(--yellow)';
     note.textContent = e && e.code === 'declined' ? 'Saving was cancelled.' : e && e.code === 'host_unavailable'
       ? 'This app cannot save files. Open the page in a browser or use "Copy text".' : 'Saving did not work. Use "Copy text".';
   }
-});
-$('copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(res.text); $('note').style.color = 'var(--green)'; $('note').textContent = 'Copied. Save it as ' + fileOut() + ' (plain text, UTF-8).'; }
+};
+const copyText = async b => {
+  try { await navigator.clipboard.writeText(textOut(b)); $('note').style.color = 'var(--green)'; $('note').textContent = 'Copied. Save it as ' + fileOut(b) + ' (plain text, UTF-8).'; }
   catch { $('note').style.color = 'var(--yellow)'; $('note').textContent = 'Copying did not work.'; }
-});
+};
+$('save').addEventListener('click', () => saveFile(false)); $('save2').addEventListener('click', () => saveFile(true));
+$('copy').addEventListener('click', () => copyText(false)); $('copy2').addEventListener('click', () => copyText(true));
 
 // ---------- rough audio sketch: rendered offline to a WAV and played by an <audio> element,
 // which phones let through (also with the ring/silent switch on) where live Web Audio stays mute
@@ -1804,7 +3013,8 @@ function render(startPos, total, rowT) {
   const out = new Float32Array(n);
   let seed = 22222;
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
-  for (let v = 0; v < 3; v++) {
+  const nv = mode === 'midi' ? res.grid.length : 3, vol = nv > 3 ? 0.2 : 0.3;
+  for (let v = 0; v < nv; v++) {
     // collect this voice's events: [sample, kind, freq] or note-off
     const ev = [];
     for (let i = 0; i < total; i++) {
@@ -1812,13 +3022,14 @@ function render(startPos, total, rowT) {
       if (!c) continue;
       const at = Math.round((lead + i * rowT) * sr);
       if (c.note === '===') { ev.push({ at, off: true }); continue; }
-      const kind = (mode === 'sid' ? sidKinds[c.ins] : WAVE[c.ins]) || 'square';
-      ev.push({ at, kind, f: hz(midiOf(c.note)) });
+      const kind = (mode === 'sid' ? sidKinds[c.ins] : WAVE[c.src || c.ins]) || 'square';
+      ev.push({ at, kind, f: hz(midiOf(c.note) - (c.up || 0)), off: false, arp: c.off || null, hit: c.hit, soft: c.soft });
     }
-    let e = 0, phase = 0, env = 0, gate = false, kind = '', f = 0, age = 0, noise = 0;
+    const sl = mode === 'midi' && res.slides ? res.slides[v] : null;
+    let bent = 0, e = 0, phase = 0, env = 0, gate = false, kind = '', f = 0, age = 0, noise = 0;
     for (let k = 0; k < ev.length; k++) {
       const x = ev[k], end = k + 1 < ev.length ? ev[k + 1].at : n;
-      if (x.off) gate = false; else { gate = true; kind = x.kind; f = x.f; age = 0; }
+      if (x.off) gate = false; else { gate = true; kind = x.kind; f = x.f; age = 0; bent = 0; }
       for (let i = x.at; i < end && i < n; i++, age++) {
         const t = age / sr;
         let y = 0, amp;
@@ -1831,14 +3042,20 @@ function render(startPos, total, rowT) {
           y = noise;
           amp = Math.exp(-t * { snare: 22, hat: 70, ohat: 10, crash: 4 }[kind]) * (kind === 'snare' ? 0.8 : 0.45);
         } else {
-          phase += f / sr;
+          const a = x.arp;
+          if (sl && (i & 63) === 0) { const q = sl[startPos * 64 + Math.floor((i / sr - lead) / rowT)]; if (q) { bent += q / 32 * 50 * 64 / sr; f = x.f * 2 ** (bent / 12); } }
+          phase += (a ? f * 2 ** (a[Math.floor(t * 25) % a.length] / 12) : f) / sr;
           const p = phase % 1;
           y = kind === 'sawtooth' ? 2 * p - 1 : kind === 'triangle' ? 1 - 4 * Math.abs(p - 0.5) : (p < 0.5 ? 0.6 : -0.6);
           const target = gate ? (t < 0.004 ? t / 0.004 : 0.7 + 0.3 * Math.exp(-(t - 0.004) * 12)) : 0;
           env += (target - env) * (gate ? 0.5 : 0.004);
           amp = env * (kind === 'triangle' ? 0.9 : 0.5);
         }
-        out[i] += y * amp * 0.3;
+        if (x.hit && t < 0.12) {
+          if ((i & 1) === 0) noise = rnd();
+          y += x.hit === 'K' ? Math.sin(6.283 * (55 * t + 6 * (1 - Math.exp(-t * 25)))) * 1.6 * Math.exp(-t * 20) : noise * (x.hit === 'S' ? Math.exp(-t * 22) : 0.6 * Math.exp(-t * 70));
+        }
+        out[i] += y * amp * vol * (x.soft ? Math.exp(-t * 0.5) : 1);
       }
     }
   }
@@ -1910,7 +3127,7 @@ $('play').addEventListener('click', () => {
 
 // ---------- keep state across a new version of the page
 const hot = window.claude?.hot;
-const ids = ['rpb', 'prio', 'from', 'to', 'loop', 'chip', 'trim', 'offs', 'drumfirst', 'ins', 'loopauto', 'name'];
+const ids = ['vox', 'rpb', 'prio', 'from', 'to', 'loop', 'chip', 'trim', 'offs', 'drumfirst', 'ins', 'loopauto', 'name'];
 hot?.snapshot?.(() => ({ mode, sub: sidSub, secs: sidSecs, spd: spdOver, voiceOn, raw: rawB64, file: fileName, set, f: Object.fromEntries(ids.map(i => [i, $(i).type === 'checkbox' ? $(i).checked : $(i).value])) }));
 function start(d) {
   try {
